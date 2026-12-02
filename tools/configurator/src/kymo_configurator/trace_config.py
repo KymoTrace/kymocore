@@ -36,10 +36,11 @@ def _canonical_protocol(obj: Any) -> bytes:
     return canonical(obj).removesuffix(b"\n")
 
 
-def trace_records(project: dict[str, Any], profile: str) -> tuple[bytes, bytes]:
+def trace_records(project: dict[str, Any], profile: str, trace: dict[str, Any] | None = None) -> tuple[bytes, bytes]:
     """Render immutable canonical protocol metadata and dictionary records."""
     settings = project["profiles"][profile]
-    trace = settings.get("trace", {})
+    if trace is None:
+        trace = settings.get("trace", {})
     enabled = bool(settings["enabled"] and trace.get("enabled", False))
     symbols = sorted(project.get("symbols", []), key=lambda row: row["id"])
     contexts = sorted(project.get("contexts", []), key=lambda row: row["id"])

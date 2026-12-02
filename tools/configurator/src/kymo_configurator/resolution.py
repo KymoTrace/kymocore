@@ -2,10 +2,12 @@
 from __future__ import annotations
 from typing import Any
 from .core_config import core_settings
+from .port_boards import project_with_board_defaults
 from .model import FEATURES, OPTIONAL_FEATURES
 
 
 def resolve_profile(project: dict[str, Any], profile_name: str) -> dict[str, Any]:
+    project = project_with_board_defaults(project)
     profile = project["profiles"][profile_name]
     enabled = profile["enabled"]
     requested = dict(profile["features"])

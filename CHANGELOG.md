@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- The configurator can generate KymoCore 8 startup for a shared, library-owned
+  connection. Select `core` per profile to register Plot, Parameters, Watch,
+  Memory and Trace with their public feature APIs. Existing profiles default
+  to the explicit-instance module API. Core Watch reserves channels 248–255 by default.
+- `init-port` and the editor's **Create port file…** action generate project-owned
+  callbacks for the active profile. Choose `generic` for a scaffold or `arduino`
+  or `esp32_arduino` for bounded serial I/O and board clocks. Trace adds a session
+  ID and, on ESP32, core identification and a recorder spinlock.
 
 ## 8.0.0 - 2026-11-15
 

@@ -55,8 +55,8 @@
             "type": "object",
             "properties": {
               "write": { "$ref": "#/$defs/coreCallback", "default": "kymo_port_core_write" },
-              "read": { "$ref": "#/$defs/coreCallback" },
-              "busy": { "$ref": "#/$defs/coreCallback" },
+              "read": { "$ref": "#/$defs/coreCallback", "default": "" },
+              "busy": { "$ref": "#/$defs/coreCallback", "default": "" },
               "write_borrows_buffer": { "type": "boolean", "default": false },
               "rx_buffer_bytes": { "type": "integer", "minimum": 1, "maximum": 65535, "default": 64 },
               "watch_first_channel": { "type": "integer", "minimum": 0, "maximum": 255, "default": 248 },
@@ -378,6 +378,14 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 2
+        },
+        "board": {
+          "default": "generic",
+          "enum": [
+            "generic",
+            "arduino",
+            "esp32_arduino"
+          ]
         }
       },
       "additionalProperties": false

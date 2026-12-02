@@ -50,9 +50,6 @@ KymoStatus kymo_generated_watch_init(void);
 #endif
 """
 
-_SEPARATOR = "/" + "*" * 79
-
-
 def watch_declarations(settings: dict[str, Any]) -> list[str]:
     build_id = settings.get("build_id", "")
     symbols = sorted({name for pair in watch_ranges(settings) for name in pair})
@@ -84,7 +81,8 @@ def render_watch_source(settings: dict[str, Any]) -> str:
              "#include <kymo_generated_config.h>",
              "#if KYMO_EFFECTIVE_WATCH",
              *watch_declarations(settings), "", "KymoWatch kymo_generated_watch;", "",
-             _SEPARATOR, " * kymo_generated_watch_init", " " + "*" * 78 + "/",
+             "/**", " * kymo_generated_watch_init", " * @brief Set up the readable Watch ranges.",
+             " * @return Watch initialization status.", " */",
              "KymoStatus kymo_generated_watch_init(void)", "{", *setup,
              f"    const KymoWatchConfig config = {{ ranges, {range_count}u, id, id_length, nullptr, nullptr }};",
               "    return KymoWatch_init(&kymo_generated_watch, &config);", "}",

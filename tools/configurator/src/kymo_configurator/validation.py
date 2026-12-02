@@ -8,6 +8,7 @@ from typing import Any
 from .core_config import CORE_DEFAULTS, core_has_transport, core_needs_clock, core_needs_read, core_settings
 from .i18n import tr
 from .model import CORE_CONFIG_API_VERSION, FEATURES, OPTIONAL_FEATURES, SCHEMA_VERSION
+from .port_boards import BOARDS, GENERIC, board_of, project_with_board_defaults
 from .presets import CUSTOM, PRESETS
 from .resolution import resolve_profile
 from .resources import estimate_ram
@@ -33,6 +34,7 @@ def is_cpp_identifier(value: Any) -> bool:
     return (isinstance(value, str) and bool(IDENT.fullmatch(value))
             and value not in CPP_KEYWORDS and not value.startswith("kymo_generated_")
             and value not in ("kymo_channels", "kymo_trace_dictionary", "kymo_trace_session_metadata"))
+
 TOP_FIELDS={"schema_version","project_name","core_config_api_version","profiles","active_profile","channels","bindings","port","build","resources","symbols","contexts","watch"}
 
 EXTENSION_FIELDS: set[str] = set()
@@ -85,6 +87,7 @@ def validate(project: dict[str, Any], profile_name: str | None = None) -> list[D
         out.append(Diagnostic(code,severity,path,message.format(**values),suggestion.format(**values),
                               message,suggestion,tuple(values.items())))
     if not isinstance(project,dict): return [Diagnostic("project.type","error","$","Project root must be an object")]
+    project = project_with_board_defaults(project)
     for key in sorted(set(project)-TOP_FIELDS-EXTENSION_FIELDS): add("schema.unknown_field",key,"Unknown top-level field {key!r} in schema version {schema}",key=key,schema=SCHEMA_VERSION)
     if type(project.get("schema_version")) is not int: add("schema.type","schema_version","schema_version must be an integer")
     elif project["schema_version"] == 1: add("schema.version","schema_version","Schema version 1 targets KymoCore 6.x","Run: kymo-configurator migrate <project> --to-schema {schema}",schema=SCHEMA_VERSION)
@@ -101,13 +104,16 @@ def validate(project: dict[str, Any], profile_name: str | None = None) -> list[D
         add("profile.missing","active_profile","Profile {selected!r} does not exist",selected=selected); selected=None
     port=project.get("port",{})
     if not isinstance(port,dict): add("port.type","port","port must be an object"); port={}
-    port_allowed={"kind","capabilities_verified","core_count"}
+    port_allowed={"kind","capabilities_verified","core_count","board"}
     for key in sorted(set(port)-port_allowed): add("schema.unknown_field",f"port.{key}","Unknown port field {key!r}",key=key)
     if "kind" in port and port["kind"] not in PORTS: add("port.unknown","port.kind","Unknown port kind")
     if "capabilities_verified" in port and type(port["capabilities_verified"]) is not bool:
         add("boolean.type","port.capabilities_verified","capabilities_verified must be boolean")
     if "core_count" in port and (type(port["core_count"]) is not int or not 1<=port["core_count"]<=2):
         add("trace.core_count","port.core_count","core_count must be 1 or 2")
+    board = port.get("board", "generic")
+    if not isinstance(board, str) or board not in BOARDS:
+        add("port.board", "port.board", "Unknown target board {board!r}", board=board)
     build=project.get("build",{})
     if not isinstance(build,dict): add("build.type","build","build must be an object"); build={}
     for key in sorted(set(build)-{"system","output_dir","include_dir","source_dir"}): add("schema.unknown_field",f"build.{key}","Unknown build field {key!r}",key=key)
@@ -296,15 +302,19 @@ def validate(project: dict[str, Any], profile_name: str | None = None) -> list[D
         value=bindings.get(key)
         if key in bindings and value != "" and not is_cpp_identifier(value): add("binding.identifier",f"bindings.{key}","Binding must be a valid C/C++ identifier")
     if selected and not any(d.severity == "error" for d in out):
-        uses: dict[str, tuple[str, str]] = {}
+        uses: dict[str, tuple[str, str, str | None]] = {}
+        board_port = board_of(project) != GENERIC
 
-        def use(name, path, signature):
+        def use(name, path, signature, board_action=None):
             if not name:
                 return
-            previous = uses.setdefault(name, (signature, path))
-            if previous[0] != signature:
+            other_signature, other_path, other_action = uses.setdefault(name, (signature, path, board_action))
+            if other_signature != signature:
                 add("binding.conflict", path, "{name} has an incompatible declaration at {other}",
-                    name=name, other=previous[1])
+                    name=name, other=other_path)
+            elif board_port and other_action != board_action:
+                add("binding.board_conflict", path, "{name} cannot implement both board callbacks at {other} and {field_path}",
+                    name=name, other=other_path, field_path=path)
 
         if active_core:
             core = core_settings(active_profile)
@@ -346,7 +356,9 @@ def validate(project: dict[str, Any], profile_name: str | None = None) -> list[D
             if not active_core:
                 trace_roles.update(trace_write="trace_write", transport_busy="u8(user)")
             for key, signature in trace_roles.items():
-                use(callbacks.get(key), f"{prefix}.{key}", signature)
+                # A board can reuse a busy check, but two distinct hardware actions need distinct bodies.
+                action = key if key in ("core_id", "current_context", "critical_enter", "critical_exit") else None
+                use(callbacks.get(key), f"{prefix}.{key}", signature, action)
         if effective.get("watch"):
             for key in ("range_start", "range_end", "range2_start", "range2_end"):
                 use(watch[key], f"watch.{key}", "linker_symbol")

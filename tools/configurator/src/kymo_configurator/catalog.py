@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from .core_config import CORE_DEFAULTS, core_has_transport, core_needs_clock, core_needs_read
+from .port_boards import BOARDS, GENERIC as GENERIC_BOARD, apply_board_defaults, project_with_board_defaults
 from .model import FEATURES
 from .presets import CUSTOM, PRESETS, apply_preset, goal_selected, matching_preset
 from .i18n import tr
@@ -32,7 +33,7 @@ class View:
     """Read-only helper bound to one document and one active profile."""
 
     def __init__(self, doc: dict[str, Any], profile: str):
-        self.doc = doc
+        self.doc = project_with_board_defaults(doc)
         self.profile_name = profile
 
     @property
@@ -238,6 +239,14 @@ def _apply_preset(doc: dict[str, Any], profile: str, old: Any, new: Any) -> None
     current = get_path(doc, (PROFILE,), profile, None)
     if isinstance(current, dict) and new in PRESETS:
         apply_preset(current, new)
+
+
+def _board_changed(doc: dict[str, Any], profile: str, old: Any, new: Any) -> None:
+    """A board fills the callback names that the generated port file implements."""
+    if new != GENERIC_BOARD:
+        core_count = doc.get("port", {}).get("core_count", 2 if new == "esp32_arduino" else 1)
+        set_path(doc, (PROFILE, "trace", "port", "core_count"), profile, core_count)
+    apply_board_defaults(doc, profile, new)
 
 
 def _port_changed(doc: dict[str, Any], profile: str, old: Any, new: Any) -> None:
@@ -643,6 +652,15 @@ SECTIONS: list[Section] = [
         "the generated configuration calls them. Their implementations stay in your project.",
         groups=(
             Group("Required functions", fields=(
+                Field("port.board", ("port", "board"), "Target board",
+                      "With Arduino or ESP32 (Arduino) the 'init-port' command writes working functions "
+                      "for time, sending and tracing into your project; only the measurement function is "
+                      "left for you. Choosing a board fills the function names below.",
+                      kind="choice", default=GENERIC_BOARD, choices=tuple(BOARDS.items()),
+                      target="kymo_port.cpp", on_change=_board_changed,
+                      guided_help="Using an Arduino or an ESP32 with the Arduino framework? Choose it here and "
+                                  "KymoCore writes the hardware functions for you. 'Generic' means you write "
+                                  "them yourself."),
                 _binding("clock", "Time function",
                          "Enter the name of your function that returns the milliseconds since start.",
                          "uint32_t clock(void *user)", placeholder="kymo_port_clock_ms", need=_clock_needed,
@@ -778,9 +796,10 @@ SECTIONS: list[Section] = [
         guided_intro="KymoCore runs on any microcontroller because it never talks to the hardware "
                      "itself. Instead it calls a few functions from your own program: one for the time, "
                      "one that reads a measurement and one that sends bytes. Here you only enter their names.",
-        diagnostic_prefixes=("bindings", "profiles.{profile}.core", "profiles.{profile}.features.crc",
+        widgets=("port",),
+        diagnostic_prefixes=("port.board", "bindings", "profiles.{profile}.core", "profiles.{profile}.features.crc",
                              "profiles.{profile}.features.crc_table", "profiles.{profile}.features.decoder"),
-        summary=_summary_callbacks, visible_when=lambda v: _runtime_or_core_transport(v) or _cpp(v),
+        summary=_summary_callbacks, visible_when=lambda v: _runtime_or_core_transport(v) or v.trace() or _cpp(v),
         order=40),
     Section(
         "trace", "Execution tracing",

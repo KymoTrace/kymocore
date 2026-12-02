@@ -367,7 +367,7 @@ def _render(project: dict[str, Any], profile: str) -> dict[str, bytes]:
     resolved = resolve_profile(project, profile)
     channels = sorted(project.get("channels", []), key=lambda c: c["id"])
     trace=resolved["requested_trace"]
-    records = trace_records(project, profile)
+    records = trace_records(project, profile, trace)
     trace_outputs = _render_trace_outputs(trace, records)
     requested = resolved["requested_features"]
     core_mode = resolved["integration"] == "core"

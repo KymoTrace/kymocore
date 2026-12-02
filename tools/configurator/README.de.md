@@ -6,7 +6,7 @@ Anwendung KymoCore mit der Hardware verbinden. Der Konfigurator ist ein optional
 
 ## Installation und Start
 
-Mit Python 3.12 im KymoCore-Repository:
+Mit Python ab 3.12 im KymoCore-Repository:
 
 ```powershell
 python -m venv .venv-configurator
@@ -47,7 +47,26 @@ Diagnosen haben stabile Codes und Feldpfade; `validate --json` liefert JSON. Val
 
 `build_check` verwendet die Compiler und Argumentlisten aus einer vertrauenswürdigen `compile_commands.json`. Der Präprozessor ermittelt Feature-Makros, Größen und den tatsächlich eingebundenen Konfigurationsheader je Übersetzungseinheit, die KymoCore nutzt.
 
-`init-port` erzeugt Callback-Vorlagen für das aktive Profil in einem neuen Verzeichnis. Wenn Runtime oder Trace aktiv ist, bricht der Build mit einem Fehler ab, bis die TODOs durch Implementierungen für die Zielplattform ersetzt sind.
+`init-port` und **Port-Datei erzeugen…** unter **Callbacks & Transport**
+schreiben `kymo_port.h` und `kymo_port.cpp` für das aktive Profil in ein neues
+Verzeichnis. Das Ziel wählst du mit `port.board`:
+
+- `generic` (Standard) erzeugt Vorlagen mit Compile-Sperre. Implementiere die Callbacks vor dem Build.
+- `arduino` und `esp32_arduino` nutzen `millis()` und kopieren pro Schreibaufruf
+  höchstens `availableForWrite()` Bytes. Starte `Serial` in `setup()` oder wähle
+  mit `KYMO_PORT_SERIAL` einen anderen seriellen Port. Trage deine Messwerte im
+  Plot-Sample-Callback ein. Trace verwendet eine 1-MHz-Uhr (`micros()` auf
+  Arduino, `esp_timer_get_time()` auf ESP32) und eine Session-ID. Der ESP32
+  liefert Kern-ID und Spinlock. Stelle die Anzahl der Trace-Kerne für dein Ziel ein.
+
+Board-Vorgaben füllen leere Callback-Namen und übernehmen eingetragene Namen.
+Modulprofile verwenden den 8-Bit-Runtime-Writer und für Mux-Frames den
+konfigurierten Trace-Writer. Für Plot und Trace auf demselben seriellen Port wählst
+du im Modulmodus `shared_v2`. Core-Profile teilen sich `kymo_port_core_write`
+und verwenden für Parameter und Watch `kymo_port_core_read`. Beide Core-Callbacks
+geben `size_t` zurück. Das Lesen endet an der Puffergrenze oder sobald keine
+Eingabe mehr vorliegt. Board-Code, Parameter- und Memory-Tabellen, Watch-Linkersymbole
+sowie konfigurierte Kontextobjekte gehören der Anwendung.
 
 ## Firmware-Integration pro Profil
 
@@ -72,7 +91,7 @@ Transportpuffer, Plot-Kanäle, Watch-Speicherbereiche und Trace-Metadaten bereit
 Bei aktivierten Parametern oder Memory definiert die Anwendung
 `const KymoCoreParamConfig kymo_port_parameters` bzw.
 `const KymoCoreMemoryConfig kymo_port_memory` mit dauerhaft gültigen Tabellen
-und Callback-Kontexten. `init-port` erzeugt die passenden Vorlagen. Der
+und Callback-Kontexten. Der generische Port enthält passende Vorlagen. Der
 generierte Header ist aus C und C++ nutzbar.
 
 Watch belegt standardmäßig die Kanäle 248–255. Über

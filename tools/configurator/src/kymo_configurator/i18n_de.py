@@ -850,4 +850,18 @@ DE: dict[str, str] = {
     'Add one row per signal. The period is how often it is sampled (20 ms = 50 times per second).': 'Lege eine Zeile pro Signal an. Die Periode sagt, wie oft gemessen wird (20 ms = 50-mal pro Sekunde).',
     'fixed rhythm': 'fester Takt',
     'sent yourself': 'selbst gesendet',
+    # --- target boards for init-port ------------------------------------------
+    "Arduino": "Arduino",
+    "ESP32 (Arduino)": "ESP32 (Arduino)",
+    "Generic (write the functions yourself)": "Generisch (Funktionen selbst schreiben)",
+    "Target board": "Ziel-Board",
+    "{name} cannot implement both board callbacks at {other} and {field_path}":
+        "{name} kann die beiden Board-Callbacks unter {other} und {field_path} nicht gleichzeitig implementieren.",
+    "Unknown target board {board!r}": "Unbekanntes Ziel-Board {board!r}",
+    "Using an Arduino or an ESP32 with the Arduino framework? Choose it here and KymoCore writes the hardware functions for you. 'Generic' means you write them yourself.": "Du nutzt einen Arduino oder einen ESP32 mit dem Arduino-Framework? Wähle ihn hier, dann schreibt KymoCore die Hardware-Funktionen für dich. 'Generisch' heißt, du schreibst sie selbst.",
+    "With Arduino or ESP32 (Arduino) the 'init-port' command writes working functions for time, sending and tracing into your project; only the measurement function is left for you. Choosing a board fills the function names below.": "Mit Arduino oder ESP32 (Arduino) schreibt der Befehl 'init-port' fertige Funktionen für Zeit, Senden und Tracing in dein Projekt; nur die Messfunktion bleibt für dich. Die Wahl eines Boards trägt die Funktionsnamen unten ein.",
+    "Create port file…": "Port-Datei erzeugen…",
+    "Folder for the port file": "Ordner für die Port-Datei",
+    "Writes kymo_port.h and kymo_port.cpp with the functions named above into a new folder 'kymo_port'. Existing files are never overwritten.": "Schreibt kymo_port.h und kymo_port.cpp mit den oben genannten Funktionen in einen neuen Ordner 'kymo_port'. Vorhandene Dateien werden nie überschrieben.",
+    "Written to {path}. Add the folder to your firmware sources.": "Geschrieben nach {path}. Nimm den Ordner in die Quellen deiner Firmware auf.",
 }

@@ -49,6 +49,6 @@ def estimate_ram(project: dict[str, Any], profile: str) -> dict[str, int]:
         if resolved["effective_trace"]["isr"]:
             recorder += cores * (2 + 8 * int(buffer.get("max_isr_nesting", 8)))
         parts["trace"] = (recorder + 7) // 8 * 8
-        admin = trace_admin_capacity(trace_records(project, profile))
+        admin = trace_admin_capacity(trace_records(project, profile, trace))
         parts["mux"] = (332 + admin + 7) // 8 * 8 + 24  # KymoMux and its DATA slot
     return parts

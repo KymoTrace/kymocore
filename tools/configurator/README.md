@@ -6,7 +6,7 @@ connect KymoCore to the hardware. The configurator is an optional development to
 
 ## Install and start
 
-Use Python 3.12. From the KymoCore repository:
+Use Python 3.12 or newer. From the KymoCore repository:
 
 ```powershell
 python -m venv .venv-configurator
@@ -47,7 +47,26 @@ Diagnostics have stable codes and JSON field paths; `validate --json` emits them
 
 `build_check` uses the compiler and argument arrays from a trusted `compile_commands.json`. It compares the resolved feature macros, resource sizes, and included configuration header across translation units that use KymoCore.
 
-`init-port` creates callback templates for the active profile in a new directory. If runtime or trace is enabled, compilation stops until you replace the TODOs with implementations for your target platform.
+`init-port` and **Create port file…** in **Callbacks & transport** write
+`kymo_port.h` and `kymo_port.cpp` for the active profile into a new directory.
+Choose the target with `port.board`:
+
+- `generic` (default) produces guarded stubs. Implement the callbacks before building.
+- `arduino` and `esp32_arduino` use `millis()` and copy at most
+  `availableForWrite()` bytes per serial write. Start `Serial` in `setup()`,
+  or select another serial port with `KYMO_PORT_SERIAL`. Fill the Plot sample
+  callback with your measurements. Trace uses a 1 MHz clock (`micros()` on
+  Arduino, `esp_timer_get_time()` on ESP32) and a session ID. ESP32 supplies
+  a core ID and a spinlock. Set the trace core count to match your target.
+
+Board defaults fill empty callback names and retain configured names. Module
+profiles use the 8-bit runtime writer and the configured Trace writer for mux
+frames. For Plot and Trace on one serial port, select `shared_v2` in module mode.
+Core profiles share `kymo_port_core_write` across features and use
+`kymo_port_core_read` for Parameters and Watch. Both Core callbacks return
+`size_t`. Board reads stop at the buffer capacity or as soon as input runs out.
+Board code belongs to the application. Parameter and Memory tables, Watch linker
+symbols and any user-specified context objects also belong to the application.
 
 ## Firmware integration per profile
 
@@ -68,7 +87,7 @@ After `KYMO_OK`, call `KymoCore_main()` from your firmware loop. The snapshot
 provides the transport buffers, Plot channels, Watch ranges and Trace metadata.
 If enabled, define `const KymoCoreParamConfig kymo_port_parameters` and
 `const KymoCoreMemoryConfig kymo_port_memory` in application code, with tables
-and callback contexts that live as long as Core. Use `init-port` for matching
+and callback contexts that live as long as Core. The generic port includes matching
 callback and configuration stubs. The generated header can be used from C
 and C++.
 
