@@ -17,6 +17,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+from .port_boards import BOARDS, GENERIC as GENERIC_BOARD, apply_board_defaults
 from .model import FEATURES
 from .presets import CUSTOM, PRESETS, apply_preset, matching_preset
 from .i18n import tr
@@ -220,6 +221,11 @@ def _apply_preset(doc: dict[str, Any], profile: str, old: Any, new: Any) -> None
     current = get_path(doc, (PROFILE,), profile, None)
     if isinstance(current, dict) and new in PRESETS:
         apply_preset(current, new)
+
+
+def _board_changed(doc: dict[str, Any], profile: str, old: Any, new: Any) -> None:
+    """A board fills the callback names that the generated port file implements."""
+    apply_board_defaults(doc, profile, new)
 
 
 def _port_changed(doc: dict[str, Any], profile: str, old: Any, new: Any) -> None:
@@ -541,6 +547,15 @@ SECTIONS: list[Section] = [
         "the generated configuration calls them. Their implementations stay in your project.",
         groups=(
             Group("Required functions", (
+                Field("port.board", ("port", "board"), "Target board",
+                      "With Arduino or ESP32 (Arduino) the 'init-port' command writes working functions "
+                      "for time, sending and tracing into your project; only the measurement function is "
+                      "left for you. Choosing a board fills the function names below.",
+                      kind="choice", default=GENERIC_BOARD, choices=tuple(BOARDS.items()),
+                      target="kymo_port.cpp", on_change=_board_changed,
+                      guided_help="Using an Arduino or an ESP32 with the Arduino framework? Choose it here and "
+                                  "KymoCore writes the hardware functions for you. 'Generic' means you write "
+                                  "them yourself."),
                 _binding("clock", "Time function",
                          "Enter the name of your function that returns the milliseconds since start.",
                          "uint32_t clock(void *user)", placeholder="kymo_port_clock_ms", need=_runtime,
@@ -632,6 +647,7 @@ SECTIONS: list[Section] = [
         guided_intro="KymoCore runs on any microcontroller because it never talks to the hardware "
                      "itself. Instead it calls a few functions from your own program: one for the time, "
                      "one that reads a measurement and one that sends bytes. Here you only enter their names.",
+        widgets=("port",),
         diagnostic_prefixes=("bindings",),
         summary=_summary_callbacks, visible_when=lambda v: v.feature("runtime") or v.feature("cpp"),
         order=40),

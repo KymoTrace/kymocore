@@ -4,8 +4,11 @@ from __future__ import annotations
 import shutil, tempfile
 from pathlib import Path
 from typing import Any
+from .port_boards import GENERIC, board_of, render_board_port
 
 def render_port_template(project:dict[str,Any])->dict[str,str]:
+    board=board_of(project)
+    if board!=GENERIC: return render_board_port(project,board)
     b=project.get("bindings",{})
     clock=b.get("clock","kymo_port_clock_ms"); sample=b.get("sample","kymo_port_sample"); write=b.get("write","kymo_port_write")
     busy=b.get("busy","kymo_port_busy"); service=b.get("service","kymo_port_service")

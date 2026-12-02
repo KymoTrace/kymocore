@@ -2,6 +2,12 @@
 
 ## Unreleased (7.3.0)
 
+- Configurator: target board for `init-port` (`port.board`: `generic`, `arduino`,
+  `esp32_arduino`). Arduino boards get a ready-to-build `kymo_port.h/.cpp` with clock,
+  non-blocking serial sending and, with tracing, trace clock, session ID, core ID and
+  critical section; only the measurement function is left as a TODO. Choosing a board
+  fills empty callback names; GUI button "Create port file…". The library itself gets
+  no Arduino code.
 - Live variables: `control/kymo_watch.h` lets the host sample global or static
   variables that it picked from the firmware's ELF file (`KYMO_ENABLE_WATCH`, needs
   `KYMO_ENABLE_DECODER`; `KYMO_MAX_WATCHES`, default 8; `KYMO_WATCH_MIN_PERIOD_MS`,

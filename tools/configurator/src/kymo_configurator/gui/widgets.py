@@ -8,15 +8,17 @@ method. Extensions add their own widgets with ``register_widget``.
 from __future__ import annotations
 
 import copy
+from pathlib import Path
 from typing import Callable
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QHBoxLayout, QHeaderView, QLabel,
+from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QFileDialog, QHBoxLayout, QHeaderView, QLabel,
                                QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit,
                                QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from .. import catalog
 from ..i18n import tr
+from ..port_template import create_port_template
 from .session import ProjectSession
 
 WidgetFactory = Callable[[ProjectSession, bool], QWidget]
@@ -397,6 +399,43 @@ class ReviewPanel(QWidget):
             snapshot=snapshot, selector=self.session.output_path() / "active_generation.json"))
 
 
+class PortFileButton(QWidget):
+    """Writes the port file (kymo_port.h/.cpp) for the chosen board into a new folder."""
+
+    def __init__(self, session: ProjectSession, guided: bool = False):
+        super().__init__()
+        self.session = session
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 4, 0, 0)
+        self.button = QPushButton(tr("Create port file…"))
+        self.button.setToolTip(tr("Writes kymo_port.h and kymo_port.cpp with the functions named above into "
+                                  "a new folder 'kymo_port'. Existing files are never overwritten."))
+        self.button.clicked.connect(self.create)
+        self.result = QLabel("")
+        self.result.setObjectName("fieldHelp")
+        self.result.setWordWrap(True)
+        layout.addWidget(self.button)
+        layout.addWidget(self.result, 1)
+
+    def refresh(self) -> None:
+        pass
+
+    def create(self) -> None:
+        start = str(self.session.path.parent) if self.session.path else ""
+        folder = QFileDialog.getExistingDirectory(self, tr("Folder for the port file"), start)
+        if folder:
+            self.write_to(Path(folder) / "kymo_port")
+
+    def write_to(self, target: Path) -> None:
+        try:
+            created = create_port_template(self.session.doc, target)
+        except (FileExistsError, OSError, ValueError) as exc:
+            QMessageBox.warning(self, tr("Create port file…"), str(exc))
+            return
+        self.result.setText(tr("Written to {path}. Add the folder to your firmware sources.", path=created))
+
+
+register_widget("port", lambda session, guided: PortFileButton(session, guided))
 register_widget("channels", lambda session, guided: ChannelEditor(session, guided))
 register_widget("symbols", lambda session, guided: RegistryEditor(session, "symbols", guided))
 register_widget("contexts", lambda session, guided: RegistryEditor(session, "contexts", guided))

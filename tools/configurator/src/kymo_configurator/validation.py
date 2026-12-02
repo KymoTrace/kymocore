@@ -13,6 +13,7 @@ from .resources import estimate_ram
 from .watch_config import WATCH_KEYS, WATCH_SYMBOLS, watch_ranges, watch_settings
 
 IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+from .port_boards import BOARDS
 PORTS = {"generic", "esp32_freertos", "stm32_baremetal"}
 TOP_FIELDS={"schema_version","project_name","core_config_api_version","profiles","active_profile","channels","bindings","port","build","resources","symbols","contexts","watch"}
 
@@ -82,9 +83,10 @@ def validate(project: dict[str, Any], profile_name: str | None = None) -> list[D
         add("profile.missing","active_profile","Profile {selected!r} does not exist",selected=selected); selected=None
     port=project.get("port",{})
     if not isinstance(port,dict): add("port.type","port","port must be an object"); port={}
-    port_allowed={"kind","capabilities_verified","core_count"}
+    port_allowed={"kind","capabilities_verified","core_count","board"}
     for key in sorted(set(port)-port_allowed): add("schema.unknown_field",f"port.{key}","Unknown port field {key!r}",key=key)
     if port and port.get("kind") not in PORTS: add("port.unknown","port.kind","Unknown port kind")
+    if port.get("board","generic") not in BOARDS: add("port.board","port.board","Unknown target board {board!r}",board=port.get("board"))
     build=project.get("build",{})
     if not isinstance(build,dict): add("build.type","build","build must be an object"); build={}
     for key in sorted(set(build)-{"system","output_dir","include_dir","source_dir"}): add("schema.unknown_field",f"build.{key}","Unknown build field {key!r}",key=key)
