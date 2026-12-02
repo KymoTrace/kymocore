@@ -148,15 +148,16 @@ not processed. The global `KYMO_ENABLED=0` overrides both.
   the public facade and explicit binding. Redundant endpoint config aliases are
   removed. Watch and Trace retain separate internal settings for distinct tasks.
 - Existing example/configurator generation paths were migrated to the same
-  names. The configurator still generates explicit-instance integration.
+  names. Configurator profiles default to explicit-instance integration and can
+  opt in to generating the [shared Core connection](../tools/configurator/README.md#firmware-integration-per-profile).
 
 The old root `KymoCore.h` is replaced by `kymo_core.h`; update include spelling
 even on case-insensitive filesystems.
 
-KymoProbe's pinned release and the original development working directory are
-not changed by this branch. Its documentation configuration still describes its
-pinned release. This branch contains a standalone Doxygen configuration for
-all public Core and feature interfaces.
+KymoCore 8.0.0 is released on GitHub and PlatformIO. KymoProbe consumes the
+official `v8.0.0` tag through its pinned submodule. Its learning examples use
+the public Core entry; advanced examples retain explicit instances. This
+repository includes a standalone Doxygen configuration for the public interfaces.
 
 ## Verification commands
 

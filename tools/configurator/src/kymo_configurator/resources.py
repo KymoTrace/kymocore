@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from .core_config import CORE_DATA_TX_BYTES, core_has_transport
 from .resolution import resolve_profile
 from .trace_config import trace_admin_capacity, trace_records
 from .watch_config import watch_settings
@@ -22,6 +23,10 @@ def estimate_ram(project: dict[str, Any], profile: str) -> dict[str, int]:
     parts: dict[str, int] = {}
     if not resolved["enabled"]:
         return parts
+    if resolved["integration"] == "core" and core_has_transport(features, resolved["effective_trace"]):
+        core = resolved["core"]
+        tx_bytes = 240 if resolved["effective_trace"]["enabled"] else CORE_DATA_TX_BYTES
+        parts["core_buffers"] = tx_bytes + (core["rx_buffer_bytes"] if core["read"] else 0)
     channels = max(1, len(project.get("channels", [])))
     if features.get("runtime"):
         parts["runtime"] = 72 + 4 * channels           # KymoContext: 136 B with 16 channels

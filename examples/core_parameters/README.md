@@ -31,4 +31,5 @@ Fixed configurations are `static const` objects before Main; callbacks, tables a
 buffers are assigned there. Main initializes Core and the feature and then runs the
 common loop. All five features have equivalent public initializers; see
 [the full example](../core_features/README.md). Explicit-instance interfaces remain
-available through `kymo_modules.h`. This is an API-breaking development branch.
+available through `kymo_modules.h`. These interfaces are released in KymoCore 8.0.0;
+see [migration from earlier releases](../../docs/CORE_ENTRY.md#migration-from-the-earlier-source-tree).

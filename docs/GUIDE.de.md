@@ -9,6 +9,20 @@ Die öffentlichen Einstiegspunkte von KymoCore 8.0.0 stehen unter
 [Core und Features](CORE_ENTRY.md); siehe auch den
 [Geltungsbereich](README.md#documentation-scope--geltungsbereich).
 
+## Empfohlener Einstieg ab 8.0.0
+
+`kymo_core.h` enthält die Transportkonfiguration und `KymoCore_init/main`.
+Pro Feature kommt genau ein öffentlicher Header hinzu. Die vollständige
+[Core-Anleitung](CORE_ENTRY.md) beschreibt alle fünf Features, ihre Schalter
+und die Init-Reihenfolge. Konfigurationen, Tabellen und Puffer stehen vor
+`setup()`; dort folgen Core-Init und Feature-Inits, in `loop()` nur Core-Main.
+Core ohne Feature ist gültig. Die Standardinstanz bedient eine Verbindung.
+
+Die folgenden Runtime-Details beschreiben die weiterhin verfügbare
+**explizite Plot-Runtime** mit `KymoConfig` und `KymoContext`. Ihre alten
+Feldnamen und der 8-Bit-Schreibcallback gelten nicht für `KymoCoreConfig`.
+Das vollständige Arduino-Beispiel unten verwendet dagegen den neuen Core-Einstieg.
+
 ## Architektur und Datenweg
 
 ![Aufbau von Messquelle bis KymoStudio](images/architecture.png)
@@ -35,8 +49,8 @@ dasselbe Wire-Format. Es gibt keine Messwertwarteschlange im Kern.
 
 ## Aufbau der Library
 
-Anwendungen binden **einen Header** ein: `<kymo_modules.h>`. Er holt alle Module,
-die die Build-Konfiguration aktiviert. Die Quellen sind nach Aufgaben gegliedert:
+Für den Standard-Core: `<kymo_core.h>` und die gewünschten Feature-Header einbinden.
+`<kymo_modules.h>` bündelt dagegen die expliziten Modul-APIs für eigene Instanzen. Die Quellen sind nach Aufgaben gegliedert:
 
 | Ordner / Header | Modul | Aktiv mit |
 |---|---|---|
@@ -54,12 +68,12 @@ die die Build-Konfiguration aktiviert. Die Quellen sind nach Aufgaben gegliedert
 | `features/trace/kymo_trace.h` | `KymoTraceRecorder` | `KYMO_ENABLE_TRACE=1` |
 | `communication/kymo_mux.h` | `KymoMux`: Trace + DATA auf einer Leitung | `KYMO_ENABLE_TRACE=1` |
 | `communication/kymo_tx.h` | `KymoTx`: gemeinsamer Frame-Versand | `KYMO_ENABLE_TX=1` |
-| `common/` | Bit-, Byte- und CRC-Helfer | immer |
+| `binary/` | Bit-, Byte- und CRC-Helfer | immer |
 
 Operationen mit Statusrückgabe liefern `KymoStatus`; `KYMO_OK` (0) bedeutet
-Erfolg. Encoder und Pull-APIs liefern dagegen dokumentierte Byteanzahlen. Alle Module nutzen `KymoClockMsFn`, `KymoWriteFn`,
-`KymoIsBusyFn` und `KymoServiceFn`, sodass ein Transportadapter für Runtime,
-Sender und Mux genügt.
+Erfolg. Encoder und Pull-APIs liefern dagegen dokumentierte Byteanzahlen. Uhr, Busy und Service verwenden gemeinsame Typen. Core, Endpoint, TX und Mux
+verwenden `KymoWriteBytesFn` mit `size_t`; die eigenständige Runtime verwendet
+weiterhin `KymoWriteFn` mit `uint8_t`. Diese Verträge brauchen getrennte Adapter.
 
 **Die Bibliothek unter `src/` ist plattformunabhängig.** Ihre Quellen binden keine SDK-,
 Hersteller- oder Framework-Header ein (kein `Arduino.h`, keine HAL- oder
@@ -78,7 +92,10 @@ board = esp32dev
 framework = arduino
 monitor_speed = 115200
 lib_deps =
-    codename666/KymoCore @ 7.3.0
+    codename666/KymoCore @ 8.0.0
+build_flags =
+    -DKYMO_ENABLE_CORE=1
+    -DKYMO_ENABLE_RUNTIME=1
 ```
 
 Für Uno stattdessen `platform = atmelavr@5.3.0` und `board = uno` setzen.
@@ -88,20 +105,20 @@ Alternativ direkt von GitHub installieren. Der Tag legt die Version fest:
 
 ```ini
 lib_deps =
-    https://github.com/KymoTrace/kymocore.git#v7.3.0
+    https://github.com/KymoTrace/kymocore.git#v8.0.0
 ```
 
 Alternativ aus diesem Repository ein Paket bauen:
 
 ```sh
-pio pkg pack . -o KymoCore-7.3.0.tar.gz
+pio pkg pack . -o KymoCore-8.0.0.tar.gz
 ```
 
 Das Archiv in das eigene Projekt kopieren und dort eintragen:
 
 ```ini
 lib_deps =
-    file://KymoCore-7.3.0.tar.gz
+    file://KymoCore-8.0.0.tar.gz
 ```
 
 Alternativ den vollständigen Library-Ordner nach `lib/KymoCore` des eigenen
@@ -111,82 +128,105 @@ Projekts kopieren.
 
 Folgender Inhalt für `src/main.cpp` sendet auf Kanal 0 alle 20 ms einen
 synthetischen Sägezahn zwischen 0 und knapp 1. Er verwendet ausschließlich
-die Standardeinstellungen. Die serielle Schnittstelle bleibt für Binärdaten
+die oben gesetzten Core-/Plot-Build-Flags. Die serielle Schnittstelle bleibt für Binärdaten
 reserviert; Diagnoseausgaben würden denselben Datenstrom verändern.
 
 ```cpp
 #include <Arduino.h>
-#include <kymo_modules.h>
+#include <kymo_core.h>
+#include <kymo_core_plot.h>
 
-static KymoContext context = {};
-static KymoStatus lastStatus = KYMO_BAD_CONFIG;
-/* period_ms, id, flags: channel 0, every 20 ms, scalar value only. */
-static const KymoChannel channels[] = {{20U, 0U, 0U}};
+static const uint32_t SERIAL_BAUD = 115200UL;
+static const uint32_t SAMPLE_PERIOD_MS = 20U;
+static const uint32_t WAVE_PERIOD_MS = 1000U;
+static const uint8_t PLOT_CHANNEL_ID = 0U;
+
+static float sawtooth = 0.0f;
+static uint8_t txBufferAv[KYMO_FRAME_MAX_SIZE];
+static const KymoChannel channelsAv[] = {{SAMPLE_PERIOD_MS, PLOT_CHANNEL_ID, 0U}};
+static const float *const valuesAv[] = {&sawtooth};
+static KymoPlotBinding binding = {channelsAv, valuesAv, KYMO_COUNT_OF(channelsAv)};
+static KymoStatus status = KYMO_BAD_CONFIG;
 
 /**
- * readClockMs
+ * @brief Provide the device's monotonic millisecond clock.
+ * @param[in] pContext Unused.
+ * @return Current millisecond tick.
  */
-static uint32_t readClockMs(void *user)
+static uint32_t Main_readClockMs(void *pContext)
 {
-    uint32_t result = static_cast<uint32_t>(millis());
-    (void)user;
-    return result;
+    uint32_t currentTimeMs = static_cast<uint32_t>(millis());
+    (void)pContext;
+    return currentTimeMs;
 }
 
 /**
- * readSample
+ * @brief Copy only the bytes that fit in the serial TX buffer now.
+ * @param[in] pContext Unused.
+ * @param[in] pBytesAv Bytes offered by Core; not retained by this adapter.
+ * @param[in] byteCount Number of offered bytes.
+ * @return Number accepted; zero or a partial write is allowed.
  */
-static uint8_t readSample(void *user, uint8_t id, KymoSample *out)
+static size_t Main_writeBytes(void *pContext, const uint8_t *pBytesAv, size_t byteCount)
 {
-    uint8_t result = 0U;
-    (void)user;
-    (void)id;
-    if (out != nullptr) {
-        out->value = static_cast<float>(millis() % 1000UL) / 1000.0f;
-        result = 1U;
-    }
-    return result;
-}
-
-/**
- * writeBytes
- */
-static uint8_t writeBytes(void *user, const uint8_t *bytes, uint8_t length)
-{
-    uint8_t result = 0U;
-    int available = Serial.availableForWrite();
-    (void)user;
-    if ((bytes != nullptr) && (available > 0)) {
-        if (available < length) {
-            length = static_cast<uint8_t>(available);
+    size_t acceptedByteCount = 0U;
+    int availableByteCount = Serial.availableForWrite();
+    (void)pContext;
+    if ((pBytesAv != nullptr) && (availableByteCount > 0))
+    {
+        if (static_cast<size_t>(availableByteCount) < byteCount)
+        {
+            byteCount = static_cast<size_t>(availableByteCount);
         }
-        result = static_cast<uint8_t>(Serial.write(bytes, length));
+        acceptedByteCount = Serial.write(pBytesAv, byteCount);
     }
-    return result;
+    return acceptedByteCount;
 }
 
-/**
- * setup
- */
+/** @brief Callbacks first, then contexts and persistent buffers. */
+static const KymoCoreConfig coreConfig =
+{
+    nullptr,             /* readBytesCbk: this example only sends Plot data */
+    Main_writeBytes,     /* writeBytesCbk */
+    nullptr,             /* isBusyCbk: Serial.write copies accepted bytes */
+    nullptr,             /* serviceCbk */
+    Main_readClockMs,    /* clockMsCbk */
+    nullptr,             /* pTransportContext */
+    nullptr,             /* pClockContext */
+    txBufferAv,          /* pTxBufferAv */
+    sizeof(txBufferAv),  /* txBufferSizeBytes */
+    nullptr,             /* pRxBufferAv */
+    0U                   /* rxBufferSizeBytes */
+};
+
+/** @brief Sample bound variables using the public Plot interface. */
+static const KymoCorePlotConfig plotConfig =
+{
+    KymoCorePlot_sampleBound, /* sampleCbk */
+    &binding,                /* pSampleContext */
+    channelsAv,              /* pChannelsAv */
+    KYMO_COUNT_OF(channelsAv) /* channelCount */
+};
+
+/** @brief Initialize hardware, Core, then the selected feature. */
 void setup()
 {
-    KymoConfig config = {};   /* copied by KymoRuntime_init, may be local */
-    Serial.begin(115200);
-    config.channels = channels;                     /* what */
-    config.channel_count = KYMO_COUNT_OF(channels);
-    config.clock_ms = readClockMs;                  /* when */
-    config.sample = readSample;                     /* which values */
-    config.write = writeBytes;                      /* where to */
-    lastStatus = KymoRuntime_init(&context, &config);
+    Serial.begin(SERIAL_BAUD);
+    status = KymoCore_init(&coreConfig);
+    if (status == KYMO_OK)
+    {
+        status = KymoCorePlot_init(&plotConfig);
+    }
 }
 
-/**
- * loop
- */
+/** @brief Update application values and run one bounded Core turn. */
 void loop()
 {
-    if ((lastStatus != KYMO_BAD_CONFIG) && (lastStatus != KYMO_IO_ERROR)) {
-        lastStatus = KymoRuntime_main(&context);
+    sawtooth = static_cast<float>(millis() % WAVE_PERIOD_MS)
+        / static_cast<float>(WAVE_PERIOD_MS);
+    if ((status == KYMO_OK) || (status == KYMO_IDLE) || (status == KYMO_BUSY))
+    {
+        status = KymoCore_main();
     }
 }
 ```
@@ -227,6 +267,8 @@ build_flags =
 | Schalter | Default | Wirkung bei 1 |
 |---|---:|---|
 | `KYMO_ENABLED` | 1 | 0 kompiliert die gesamte Library heraus |
+| `KYMO_ENABLE_CORE` | 0 | Default Core Init/Main; enables internal Endpoint and TX |
+| `KYMO_ENABLE_ENDPOINT` | 0 | Explicit-instance Endpoint; requires TX unless Core enables both |
 | `KYMO_ENABLE_RUNTIME` | 1 | Init/Main-Scheduler |
 | `KYMO_ENABLE_CPP` | 0 | C++-Push-Sender `KymoSender` |
 | `KYMO_ENABLE_TX` | 0 | Gemeinsamer Sendepuffer mit Teilübertragungen |
@@ -273,6 +315,9 @@ Im Anwendungscode schützen die `KYMO_EFFECTIVE_*`-Makros optionale Ressourcen.
 
 ## Scheduling und Übertragungsablauf
 
+Dieser Abschnitt beschreibt `KymoRuntime_main`, nicht den gemeinsamen Core-Ablauf.
+Dessen Ablauf und Fehlerbehandlung stehen in [ENDPOINT.md](ENDPOINT.md).
+
 ![Main-Aufrufe, Teilübertragung und asynchroner Pufferbesitz](images/transmission.png)
 
 Es sind 1–256 eindeutige Kanal-IDs möglich. Perioden reichen von 0 bis
@@ -311,7 +356,7 @@ Teilframes dürfen andere Produzenten keine Bytes in denselben Stream mischen.
 
 ![Framefelder, Descriptorbits und konkrete Wire-Beispiele](images/protocol.png)
 
-Paketversion 7.3.0, Protokoll v6.2 und **Wire-Version 1** sind unterschiedliche
+Paketversion 8.0.0, Protokoll v6.2 und **Wire-Version 1** sind unterschiedliche
 Angaben. Der normative Vertrag steht in [PROTOCOL.md](PROTOCOL.md).
 
 | Offset | Größe | Inhalt |
@@ -502,16 +547,17 @@ KymoCore/
   README.md                Übersicht und Schnellstart (Englisch, README.de.md Deutsch)
   CHANGELOG.md             Änderungen und Migration
   src/
-    kymo_modules.h             Der eine Header für Anwendungen
+    kymo_core.h            Standard-Core Init/Main
+    kymo_core_<feature>.h  Ein öffentlicher Header pro Feature
+    kymo_modules.h         Explizite Modul-APIs
     kymo_config.h          Profil, Schalter und Größen
     kymo_version.h         Library-Version
     kymo_config_check.h    Prüfungen und KYMO_EFFECTIVE_* (intern)
     kymo_types.h           Statuscodes und gemeinsame Callback-Typen
-    telemetry/             Codec, Init/Main-Runtime, C++-Sender
-    control/               Parameter, Live-Variablen, RX-Reassemblierung
-    trace/                 Recorder, Trace-Protokoll, Instrumentierung
-    transport/             Mux für Trace + DATA auf einer Leitung
-    common/                Bit-, Byte- und CRC-Helfer
+    core/                 Lifecycle and shared Endpoint
+    features/             plot, parameters, watch, memory, trace
+    communication/        DATA protocol, control RX, TX and mux
+    binary/               Bit, byte and CRC helpers
   examples/                Portable, Arduino- und ESP-IDF-Referenzbeispiele
   test/                    Native Tests und Strukturprüfung
   tools/configurator/      Konfigurator: geführter und Profi-Modus
@@ -588,6 +634,8 @@ Pufferbesitz bleiben verpflichtend. Der größte Frame bleibt 21 Bytes; die
 Schalter sparen Code, `KYMO_MAX_CHANNELS` bestimmt die Kontextgröße.
 
 ## Runtime-Konfiguration
+
+Dies ist die explizite Instanzvariante als Alternative zum empfohlenen Core-Einstieg.
 
 ```c
 #include <kymo_modules.h>
@@ -791,7 +839,14 @@ und Größenwerte, Codec-Grenzen/CRC/Flags, Round-Robin, kurze Writes, belegte
 Transporte, Fehlerverriegelung, Konfigurationskopie und die Wire-Vektoren von
 Trace-Recorder und Mux.
 
+## Migration auf 8.0.0
+
+[Core-Einstieg und Migration](CORE_ENTRY.md#migration-from-the-earlier-source-tree)
+beschreibt aktuelle Include-Pfade, Funktionsnamen und Konfigurationsfelder.
+
 ## Migration von KymoCore 6.x
+
+Historische Änderungen von 6.x auf 7.x; anschließend die 8.0.0-Migration anwenden.
 
 KymoCore 7.0 ändert Struktur und Namen, nicht das Wire-Format oder den Funktionsumfang.
 

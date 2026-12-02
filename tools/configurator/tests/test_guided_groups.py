@@ -95,6 +95,18 @@ class GoalSectionTests(unittest.TestCase):
         QTest.mouseClick(tiles(page)[2], Qt.MouseButton.LeftButton)
         self.assertEqual([features[key] for key in ("x", "z", "timestamp")], [True, False, False])
 
+    def test_core_choice_stays_with_the_selected_profile(self):
+        session = ProjectSession()
+        page = SectionPage(catalog.section("project"), session, guided=True)
+        integration = page.editors["profile.integration"].input
+        self.assertEqual(integration.currentData(), "modules")
+        integration.setCurrentIndex(integration.findData("core"))
+        self.assertEqual(session.doc["profiles"]["development"]["integration"], "core")
+        session.set_profile("production")
+        self.assertEqual(integration.currentData(), "modules")
+        session.set_profile("development")
+        self.assertEqual(integration.currentData(), "core")
+
 
 if __name__ == "__main__":
     unittest.main()

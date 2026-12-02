@@ -5,6 +5,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath, PureWindowsPath
 from typing import Any
+from .core_config import CORE_DEFAULTS, core_has_transport, core_needs_clock, core_needs_read, core_settings
 from .i18n import tr
 from .model import CORE_CONFIG_API_VERSION, FEATURES, OPTIONAL_FEATURES, SCHEMA_VERSION
 from .presets import CUSTOM, PRESETS
@@ -135,7 +136,10 @@ def validate(project: dict[str, Any], profile_name: str | None = None) -> list[D
     for pname,p in profiles.items():
         base=f"profiles.{pname}"
         if not isinstance(p,dict): add("profile.type",base,"Profile must be an object"); continue
-        for key in sorted(set(p)-{"enabled","preset","features","trace"}): add("schema.unknown_field",f"{base}.{key}","Unknown profile field {key!r}",key=key)
+        for key in sorted(set(p)-{"enabled","preset","features","trace","integration","core"}): add("schema.unknown_field",f"{base}.{key}","Unknown profile field {key!r}",key=key)
+        if p.get("integration", "modules") not in ("modules", "core"):
+            add("profile.integration", base+".integration", "Integration must be modules or core")
+        core_mode = p.get("integration") == "core"
         if "preset" in p and p["preset"] not in PRESET_NAMES: add("profile.preset",base+".preset","Preset must be one of: {choices}",choices=", ".join(sorted(PRESET_NAMES)))
         if type(p.get("enabled")) is not bool: add("boolean.type",base+".enabled","enabled must be boolean")
         feat=p.get("features")
@@ -153,6 +157,34 @@ def validate(project: dict[str, Any], profile_name: str | None = None) -> list[D
             add("watch.no_range","watch.range_start","'Watch variables' needs at least one readable memory range","Enter the linker symbols around .data and .bss.")
         trace=p.get("trace",{})
         if not isinstance(trace,dict): add("trace.type",base+".trace","trace must be an object"); trace={}
+        core_doc = p.get("core", {})
+        if not isinstance(core_doc, dict):
+            add("core.type", base+".core", "Core settings must be an object")
+            core_doc = {}
+        for key in sorted(set(core_doc) - CORE_DEFAULTS.keys()):
+            add("schema.unknown_field", f"{base}.core.{key}", "Unknown Core field {key!r}", key=key)
+        core = CORE_DEFAULTS | core_doc
+        for key in ("read", "write", "busy"):
+            if core[key] != "" and not is_cpp_identifier(core[key]):
+                add("binding.identifier", f"{base}.core.{key}", "Binding must be a valid C/C++ identifier")
+        for key, low, high in (("rx_buffer_bytes", 1, 65535), ("watch_first_channel", 0, 255),
+                               ("watch_last_channel", 0, 255)):
+            if type(core[key]) is not int or not low <= core[key] <= high:
+                add("core.range", f"{base}.core.{key}", "{key} must be from {low} through {high}",
+                    key=key, low=low, high=high)
+        if (type(core["watch_first_channel"]) is int and type(core["watch_last_channel"]) is int
+                and core["watch_first_channel"] > core["watch_last_channel"]):
+            add("core.watch_interval", base+".core.watch_first_channel",
+                "The first Watch channel must be at most the last Watch channel")
+        if type(core["write_borrows_buffer"]) is not bool:
+            add("boolean.type", base+".core.write_borrows_buffer", "Binding option must be boolean")
+        if core_mode and pname == selected and p.get("enabled") is True and core_has_transport(feat, trace):
+            if not is_cpp_identifier(core["write"]):
+                add("binding.required", base+".core.write", "A valid C identifier is required for {key}", key="write")
+            if core_needs_read(feat) and not is_cpp_identifier(core["read"]):
+                add("core.read_required", base+".core.read", "Core Watch and Parameters require a receive callback")
+            if core["write_borrows_buffer"] is True and not is_cpp_identifier(core["busy"]):
+                add("binding.busy_required", base+".core.busy", "A busy callback is required when write borrows the transmit buffer")
         for key in sorted(set(trace)-{"enabled","isr","scheduler","flow","stack_pointer","port","clock","session","buffer","transport","bindings"}): add("schema.unknown_field",f"{base}.trace.{key}","Unknown trace field {key!r}",key=key)
         for key in ("enabled","isr","scheduler","flow","stack_pointer"):
             if key in trace and type(trace[key]) is not bool: add("boolean.type",f"{base}.trace.{key}","Trace option must be boolean")
@@ -196,12 +228,13 @@ def validate(project: dict[str, Any], profile_name: str | None = None) -> list[D
             add("trace.scheduler_requires_isr",f"{base}.trace.scheduler","Scheduler tracing requires ISR tracing","Enable trace.isr or disable scheduler tracing.")
         if trace.get("enabled") and trace.get("scheduler") and p.get("enabled") and port.get("capabilities_verified") is not True:
             add("port.scheduler_unverified",f"{base}.trace.scheduler","Scheduler tracing is unavailable: this port has no verified scheduler/ISR capability","Select a port implementation that has passed capability tests.")
-        if trace.get("enabled") and p.get("enabled"):
+        if trace.get("enabled") and p.get("enabled") and (not core_mode or pname == selected):
             callbacks = {
                 "clock": trace_bindings.get("clock") or clock.get("callback"),
                 "session_id": trace_bindings.get("session_id") or session.get("callback"),
-                "trace_write": trace_bindings.get("trace_write") or trace_bindings.get("mux_write"),
             }
+            if not core_mode:
+                callbacks["trace_write"] = trace_bindings.get("trace_write") or trace_bindings.get("mux_write")
             for key, callback in callbacks.items():
                 if not is_cpp_identifier(callback):
                     add("trace.binding_required",f"{base}.trace.bindings.{key}",
@@ -209,7 +242,7 @@ def validate(project: dict[str, Any], profile_name: str | None = None) -> list[D
             if bool(trace_bindings.get("critical_enter")) != bool(trace_bindings.get("critical_exit")):
                 add("trace.critical_pair",f"{base}.trace.bindings",
                     "critical_enter and critical_exit must be supplied together")
-            if transport.get("write_borrows_buffer", False) and not trace_bindings.get("transport_busy"):
+            if not core_mode and transport.get("write_borrows_buffer", False) and not trace_bindings.get("transport_busy"):
                 add("trace.busy_required",f"{base}.trace.bindings.transport_busy",
                     "A busy callback is required while the trace writer borrows its input buffer")
     channels=project.get("channels",[])
@@ -241,18 +274,21 @@ def validate(project: dict[str, Any], profile_name: str | None = None) -> list[D
     for key in sorted(set(bindings)-allowed_bindings): add("schema.unknown_field",f"bindings.{key}","Unknown binding field {key!r}",key=key)
     active_profile = profiles.get(selected, {}) if selected else {}
     active_trace = active_profile.get("trace", {}) if isinstance(active_profile, dict) else {}
-    runtime_shared_trace = bool(effective.get("runtime") and
+    active_core = isinstance(active_profile, dict) and active_profile.get("integration") == "core"
+    runtime_shared_trace = bool(not active_core and effective.get("runtime") and
         isinstance(active_trace, dict) and active_trace.get("enabled") and
         isinstance(active_trace.get("transport", {}), dict) and
         active_trace.get("transport", {}).get("mode") == "shared_v2")
     required=("clock","sample") if effective.get("runtime") else ()
-    if effective.get("runtime") and not runtime_shared_trace:
+    if active_core and core_needs_clock(effective) and "clock" not in required:
+        required += ("clock",)
+    if effective.get("runtime") and not active_core and not runtime_shared_trace:
         required += ("write",)
     for key in required:
         if not is_cpp_identifier(bindings.get(key)): add("binding.required",f"bindings.{key}","A valid C identifier is required for {key}",key=key)
     for key in ("write_borrows_buffer","cpp_timestamp_default"):
         if key in bindings and type(bindings[key]) is not bool: add("boolean.type",f"bindings.{key}","Binding option must be boolean")
-    if effective.get("runtime") and not runtime_shared_trace and bindings.get("write_borrows_buffer",True) and not is_cpp_identifier(bindings.get("busy")): add("binding.busy_required","bindings.busy","A busy callback is required when write borrows the transmit buffer")
+    if effective.get("runtime") and not active_core and not runtime_shared_trace and bindings.get("write_borrows_buffer",True) and not is_cpp_identifier(bindings.get("busy")): add("binding.busy_required","bindings.busy","A busy callback is required when write borrows the transmit buffer")
     if effective.get("cpp") and not is_cpp_identifier(bindings.get("cpp_stream")): add("binding.cpp_stream_required","bindings.cpp_stream","A valid hand-owned KymoStream object binding is required when C++ sender is active")
     if effective.get("cpp") and effective.get("timestamp") and not is_cpp_identifier(bindings.get("cpp_clock")): add("binding.cpp_clock_required","bindings.cpp_clock","A no-argument millisecond clock callback is required for timestamped C++ sender")
     if effective.get("cpp") and not effective.get("timestamp") and bindings.get("cpp_timestamp_default") is True: add("binding.cpp_timestamp_disabled","bindings.cpp_timestamp_default","C++ timestamp default cannot be enabled when the DATA timestamp feature is disabled")
@@ -270,7 +306,27 @@ def validate(project: dict[str, Any], profile_name: str | None = None) -> list[D
                 add("binding.conflict", path, "{name} has an incompatible declaration at {other}",
                     name=name, other=previous[1])
 
-        if effective.get("runtime"):
+        if active_core:
+            core = core_settings(active_profile)
+            if core_has_transport(effective, {"enabled": active_profile["enabled"] and active_trace.get("enabled")}):
+                for key, signature in (("write", "trace_write"), ("read", "core_read"), ("busy", "u8(user)")):
+                    use(core[key], f"profiles.{selected}.core.{key}", signature)
+                for key, signature in (("clock", "u32(user)"), ("service", "void(user)"),
+                                       ("clock_user", "pointer"), ("transport_user", "pointer")):
+                    use(bindings.get(key), f"bindings.{key}", signature)
+            if effective.get("runtime"):
+                use(bindings["sample"], "bindings.sample", "sample")
+                use(bindings.get("sample_user"), "bindings.sample_user", "pointer")
+            if effective.get("parameters"):
+                use("kymo_port_parameters", f"profiles.{selected}.features.parameters", "parameter_config")
+            if effective.get("memory"):
+                use("kymo_port_memory", f"profiles.{selected}.features.memory", "memory_config")
+            if effective.get("runtime") and effective.get("watch"):
+                for index, channel in enumerate(channels):
+                    if core["watch_first_channel"] <= channel["id"] <= core["watch_last_channel"]:
+                        add("core.watch_channel_conflict", f"channels[{index}].id",
+                            "Channel {cid} is reserved by Core Watch", cid=channel["id"])
+        elif effective.get("runtime"):
             runtime_roles = {"clock": "u32(user)", "sample": "sample", "service": "void(user)",
                              "clock_user": "pointer", "sample_user": "pointer", "transport_user": "pointer"}
             if not runtime_shared_trace:
@@ -284,10 +340,11 @@ def validate(project: dict[str, Any], profile_name: str | None = None) -> list[D
         if active_profile["enabled"] and active_trace.get("enabled"):
             callbacks = trace_callbacks(active_trace)
             prefix = f"profiles.{selected}.trace.bindings"
-            trace_roles = {"clock": "u64(user)", "session_id": "u64()", "trace_write": "trace_write",
+            trace_roles = {"clock": "u64(user)", "session_id": "u64()",
                            "core_id": "u8(user)", "current_context": "u32(user)",
-                           "critical_enter": "void(user)", "critical_exit": "void(user)",
-                           "transport_busy": "u8(user)"}
+                           "critical_enter": "void(user)", "critical_exit": "void(user)"}
+            if not active_core:
+                trace_roles.update(trace_write="trace_write", transport_busy="u8(user)")
             for key, signature in trace_roles.items():
                 use(callbacks.get(key), f"{prefix}.{key}", signature)
         if effective.get("watch"):

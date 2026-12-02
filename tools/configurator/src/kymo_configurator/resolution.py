@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 from __future__ import annotations
 from typing import Any
+from .core_config import core_settings
 from .model import FEATURES, OPTIONAL_FEATURES
 
 
@@ -15,8 +16,10 @@ def resolve_profile(project: dict[str, Any], profile_name: str) -> dict[str, Any
     trace_effective = {"enabled": trace_enabled}
     trace_effective.update({key: bool(trace_enabled and trace.get(key, False))
                             for key in ("isr", "scheduler", "flow")})
+    integration = profile.get("integration", "modules")
     return {"name": profile_name, "enabled": enabled, "requested_features": requested,
             "effective_features": effective, "requested_trace": trace,
+            "integration": integration, "core": core_settings(profile) if integration == "core" else {},
             "effective_trace": trace_effective, "channels": project.get("channels", []),
             "bindings": project.get("bindings", {}), "port": project.get("port", {}),
             "build": project.get("build", {})}

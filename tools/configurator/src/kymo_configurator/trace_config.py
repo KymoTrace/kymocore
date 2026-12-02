@@ -25,6 +25,12 @@ def trace_admin_capacity(records: tuple[bytes, bytes]) -> int:
     return max(map(len, records)) + 4  # CRC-32 trailer
 
 
+def trace_health_ticks(trace: dict[str, Any]) -> int:
+    frequency = int(trace.get("clock", {}).get("frequency_hz", 1000000))
+    interval_ms = int(trace.get("transport", {}).get("max_flush_latency_ms", 10))
+    return min(0xffffffff, max(1, frequency * interval_ms // 1000))
+
+
 def _canonical_protocol(obj: Any) -> bytes:
     """Canonical protocol JSON has no trailing whitespace or BOM."""
     return canonical(obj).removesuffix(b"\n")

@@ -4,6 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from .core_config import CORE_FEATURES, core_has_transport
 from .resolution import resolve_profile
 from .trace_config import trace_callbacks
 from .validation import validate
@@ -17,6 +18,8 @@ def render_port_template(project: dict[str, Any]) -> dict[str, str]:
     bindings = resolved["bindings"]
     trace = resolved["requested_trace"]
     tracing = resolved["effective_trace"]["enabled"]
+    core_mode = resolved["integration"] == "core"
+    effective = resolved["effective_features"]
     shared = tracing and trace.get("transport", {}).get("mode") == "shared_v2"
     callbacks = trace_callbacks(trace)
     runtime_stubs = [
@@ -40,22 +43,39 @@ def render_port_template(project: dict[str, Any]) -> dict[str, str]:
         (callbacks.get("critical_enter"), "void", "void *user", "enter a recorder critical section"),
         (callbacks.get("critical_exit"), "void", "void *user", "leave the recorder critical section"),
     ]
+    if core_mode:
+        core = resolved["core"]
+        core_stubs = [runtime_stubs[0], runtime_stubs[-1],
+                      (core["write"], "size_t", "void *pContext, const uint8_t *pBytesAv, size_t byteCount",
+                       "accept a prefix of the buffer and return the number of bytes consumed"),
+                      (core["read"], "size_t", "void *pContext, uint8_t *pBytesAv, size_t bufferSizeBytes",
+                       "copy available input without blocking and return the number of bytes copied"),
+                      (core["busy"], "uint8_t", "void *pContext",
+                       "report nonzero while the driver owns the TX buffer")]
+        have_transport = resolved["enabled"] and core_has_transport(effective, resolved["effective_trace"])
+        groups = (
+            ("core", have_transport, "KYMO_EFFECTIVE_CORE", core_stubs),
+            ("plot", effective["runtime"], "KYMO_EFFECTIVE_CORE && KYMO_EFFECTIVE_RUNTIME", runtime_stubs[1:2]),
+            ("trace", tracing, "KYMO_EFFECTIVE_CORE && KYMO_EFFECTIVE_TRACE", trace_stubs[:2] + trace_stubs[4:]),
+        )
+    else:
+        groups = (
+            ("runtime", effective["runtime"], "KYMO_EFFECTIVE_RUNTIME", runtime_stubs),
+            ("trace", tracing, "KYMO_EFFECTIVE_TRACE", trace_stubs),
+        )
 
-    header = ["#pragma once", "#include <kymo_modules.h>", "#ifdef __cplusplus", 'extern "C" {', "#endif"]
+    include = "kymo_generated_config.h" if core_mode else "kymo_modules.h"
+    header = ["#pragma once", f"#include <{include}>", "#ifdef __cplusplus", 'extern "C" {', "#endif"]
     source = ["/* User-owned starter only. Replace each TODO with target-specific behavior. */",
               '#include "kymo_port.h"']
     # A shared callback must remain available when any consuming feature is on,
     # including when compiler definitions disable another feature in this profile.
     functions = {}
-    for feature, enabled, stubs in (
-        ("RUNTIME", resolved["effective_features"]["runtime"], runtime_stubs),
-        ("TRACE", tracing, trace_stubs),
-    ):
+    for feature, enabled, guard, stubs in groups:
         if not enabled:
             continue
-        guard = f"KYMO_EFFECTIVE_{feature}"
         source.extend((f"#if {guard}",
-                       f"#error Implement the Kymo port callbacks before enabling {feature.lower()}", "#endif"))
+                       f"#error Implement the Kymo port callbacks before enabling {feature}", "#endif"))
         for name, result, params, todo in stubs:
             if not name:
                 continue
@@ -77,6 +97,12 @@ def render_port_template(project: dict[str, Any]) -> dict[str, str]:
         if result != "void":
             source.append("    return 0u;")
         source.extend(("}", "#endif"))
+    if core_mode:
+        for key, _, module, config in CORE_FEATURES:
+            if key in ("parameters", "memory") and effective.get(key):
+                source.extend((f"#if KYMO_EFFECTIVE_CORE && KYMO_EFFECTIVE_{key.upper()}",
+                               f"#error Define the application-owned Core {key} configuration",
+                               f'extern "C" const {module}Config {config} = {{}};', "#endif"))
     header.extend(("#ifdef __cplusplus", "}", "#endif"))
     return {"kymo_port.h": "\n".join(header) + "\n", "kymo_port.cpp": "\n".join(source) + "\n"}
 

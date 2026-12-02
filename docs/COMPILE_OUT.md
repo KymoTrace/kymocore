@@ -6,19 +6,24 @@ the optional header named by `KYMO_USER_CONFIG_HEADER`, then the selected
 setting so a build profile can override it. Pass the include token as a quoted
 macro value, for example `-DKYMO_USER_CONFIG_HEADER=\"kymo_user_config.h\"`.
 
-The new `KYMO_ENABLE_CORE` entry and its implicit internal transport are described
-in [CORE_ENTRY.md](CORE_ENTRY.md). All feature flags remain independent.
+The `KYMO_ENABLE_CORE` entry and its implicit internal transport are described
+in [CORE_ENTRY.md](CORE_ENTRY.md). Core defaults to off. Enabling it activates the
+internal Endpoint/TX implementations without enabling any feature. Plot uses
+`KYMO_ENABLE_RUNTIME` (on by default); Parameters and Watch additionally require
+`KYMO_ENABLE_DECODER`. Compile-time availability and feature Init are separate:
+only successfully initialized features are processed by `KymoCore_main()`.
 
 `KYMO_ENABLE_TX` defaults to `0` in every profile. Set it to `1` to use
 `KymoTx_init`, `KymoTx_submit` and `KymoTx_service`. The sender requires no other
-feature and uses a caller-owned buffer with a runtime capacity. With TX disabled,
+feature and uses a caller-owned buffer with a runtime capacity. With effective TX disabled,
 its implementation and callable declarations are absent. The global switch also
 overrides TX. The configurator build audit checks TX consistency across sources;
 the configurator UI does not yet generate shared-sender wiring.
 
-`KYMO_ENABLE_ENDPOINT` defaults to `0` and requires `KYMO_ENABLE_TX=1` when
-KymoCore is enabled. The base API is in `core/kymo_core_endpoint.h`; feature APIs
-are in `features/<feature>/KymoCoreEndpoint<Feature>.h`. Each needs its original module flag
+`KYMO_ENABLE_ENDPOINT` defaults to `0`. For an explicit Endpoint without Core,
+enable both `KYMO_ENABLE_ENDPOINT=1` and `KYMO_ENABLE_TX=1`.
+The base API is in `core/kymo_core_endpoint.h`; feature APIs
+are in `features/<feature>/kymo_core_endpoint_<feature>.h`. Each needs its original module flag
 as well. Plot uses RUNTIME; Param/Watch retain their DECODER dependency. There is
 no automatic feature enabling or aggregate feature configuration. All sources
 must use the same switches; the build audit checks Endpoint consistency too.

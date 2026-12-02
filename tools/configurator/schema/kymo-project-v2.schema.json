@@ -3,6 +3,12 @@
   "$id": "https://kymocore.dev/schema/kymo-project-v2.schema.json",
   "title": "KymoCore project configuration v2",
   "type": "object",
+  "$defs": {
+    "coreCallback": {
+      "type": "string",
+      "pattern": "^(?:[A-Za-z_][A-Za-z0-9_]*)?$"
+    }
+  },
   "required": [
     "schema_version",
     "project_name",
@@ -40,6 +46,23 @@
         "properties": {
           "enabled": {
             "type": "boolean"
+          },
+          "integration": {
+            "enum": ["modules", "core"],
+            "default": "modules"
+          },
+          "core": {
+            "type": "object",
+            "properties": {
+              "write": { "$ref": "#/$defs/coreCallback", "default": "kymo_port_core_write" },
+              "read": { "$ref": "#/$defs/coreCallback" },
+              "busy": { "$ref": "#/$defs/coreCallback" },
+              "write_borrows_buffer": { "type": "boolean", "default": false },
+              "rx_buffer_bytes": { "type": "integer", "minimum": 1, "maximum": 65535, "default": 64 },
+              "watch_first_channel": { "type": "integer", "minimum": 0, "maximum": 255, "default": 248 },
+              "watch_last_channel": { "type": "integer", "minimum": 0, "maximum": 255, "default": 255 }
+            },
+            "additionalProperties": false
           },
           "features": {
             "type": "object",

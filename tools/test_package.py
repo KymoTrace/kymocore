@@ -122,16 +122,27 @@ def main():
     for example in ("core_parameters", "core_features"):
         run(sys.executable, unpacked / "examples" / example / "run.py", cwd=unpacked)
     print("Packaged public Core examples passed", flush=True)
+    # Both languages and the longer guides must show the same tested entry point.
+    quickstart_source = None
+    for document in ("README.md", "README.de.md", "docs/GUIDE.md", "docs/GUIDE.de.md"):
+        documentation = (unpacked / document).read_text(encoding="utf-8")
+        source = re.search(r"```cpp\n(#include <Arduino.h>[\s\S]*?)\n```", documentation)
+        assert source, f"Complete quick-start example missing: {document}"
+        assert f"codename666/KymoCore @ {version}" in documentation, document
+        assert "-DKYMO_ENABLE_CORE=1" in documentation, document
+        assert "-DKYMO_ENABLE_RUNTIME=1" in documentation, document
+        if quickstart_source is None:
+            quickstart_source = source.group(1)
+        assert source.group(1) == quickstart_source, f"Quick-start drift: {document}"
+    print("EN/DE README and guide quick starts agree on version, source and feature flags", flush=True)
     if not args.skip_firmware:
         consumer = workspace / "firmware"
         (consumer / "src").mkdir(parents=True)
-        readme = (unpacked / "README.md").read_text(encoding="utf-8")
-        source = re.search(r"```cpp\n(#include <Arduino.h>[\s\S]*?)\n```", readme)
-        assert source, "Complete README quick-start example missing"
-        (consumer / "src/main.cpp").write_text(source.group(1) + "\n", encoding="utf-8")
+        (consumer / "src/main.cpp").write_text(quickstart_source + "\n", encoding="utf-8")
         (consumer / "platformio.ini").write_text(
             "[env]\nframework = arduino\nlib_deps =\n    file://" + archive.as_posix() +
-            "\n\n[env:uno]\nplatform = atmelavr@5.3.0\nboard = uno\n"
+            "\nbuild_flags =\n    -DKYMO_ENABLE_CORE=1\n    -DKYMO_ENABLE_RUNTIME=1\n"
+            "\n[env:uno]\nplatform = atmelavr@5.3.0\nboard = uno\n"
             "\n[env:esp32dev]\nplatform = espressif32@6.12.0\nboard = esp32dev\n",
             encoding="utf-8")
         # Use only the archive dependency, never the repository's symlink library.

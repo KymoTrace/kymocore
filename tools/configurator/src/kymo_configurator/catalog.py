@@ -17,6 +17,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+from .core_config import CORE_DEFAULTS, core_has_transport, core_needs_clock, core_needs_read
 from .model import FEATURES
 from .presets import CUSTOM, PRESETS, apply_preset, goal_selected, matching_preset
 from .i18n import tr
@@ -271,9 +272,36 @@ def _trace_requested(view: View) -> bool:
     return bool(view.get((PROFILE, "trace", "enabled"), False))
 
 
+def _core_mode(view: View) -> bool:
+    return view.profile.get("integration") == "core"
+
+
+def _module_mode(view: View) -> bool:
+    return not _core_mode(view)
+
+
+def _core_transport(view: View) -> bool:
+    if not _core_mode(view):
+        return False
+    resolved = view.resolved()
+    return core_has_transport(resolved["effective_features"], resolved["effective_trace"])
+
+
+def _runtime_or_core_transport(view: View) -> bool:
+    return _runtime(view) or _core_transport(view)
+
+
+def _clock_needed(view: View) -> bool:
+    return _runtime(view) or (_core_mode(view) and core_needs_clock(view.resolved()["effective_features"]))
+
+
+def _core_read_needed(view: View) -> bool:
+    return core_needs_read(view.resolved()["effective_features"])
+
+
 def _runtime_direct_write(view: View) -> bool:
     shared = view.get((PROFILE, "trace", "transport", "mode"), "") == "shared_v2" and view.trace()
-    return view.feature("runtime") and not shared
+    return _runtime(view) and _module_mode(view) and not shared
 
 
 def _never(view: View) -> bool:
@@ -286,6 +314,11 @@ def _busy_needed(view: View) -> bool:
 
 def _trace_busy_needed(view: View) -> bool:
     return view.trace() and bool(view.get((PROFILE, "trace", "transport", "write_borrows_buffer"), False))
+
+
+def _core_field(key: str, label: str, help_text: str, **settings: Any) -> Field:
+    return Field(f"core.{key}", (PROFILE, "core", key), label, help_text,
+                 default=CORE_DEFAULTS[key], **settings)
 
 
 def _watch(view: View) -> bool:
@@ -323,11 +356,11 @@ def _feature(key: str, label: str, help_text: str, macro: str, advanced: bool = 
 def _binding(key: str, label: str, help_text: str, target: str, advanced: bool = False,
              enabled_when: Predicate | None = _runtime, requires: str = "Needs the telemetry runtime.",
              placeholder: str = "", guided: str = "", example: str = "",
-             need: Predicate | None = None) -> Field:
+             need: Predicate | None = None, visible_when: Predicate | None = None) -> Field:
     return Field(f"bindings.{key}", ("bindings", key), label, help_text, kind="identifier",
                  default="", target=target, advanced=advanced, enabled_when=enabled_when,
                  requires=requires, placeholder=placeholder, guided_help=guided, example=example,
-                 need=need)
+                 need=need, visible_when=visible_when)
 
 
 def _trace_binding(key: str, label: str, help_text: str, target: str, advanced: bool = False,
@@ -338,6 +371,7 @@ def _trace_binding(key: str, label: str, help_text: str, target: str, advanced: 
     return Field(f"trace.bindings.{key}", (PROFILE, "trace", "bindings", key), label, help_text,
                  kind="identifier", default="", target=target, advanced=advanced,
                  enabled_when=_trace_requested, requires="Enable trace recording first.",
+                 visible_when=_module_mode if key in ("trace_write", "transport_busy") else None,
                  guided_help=guided, example=example, need=need, aliases=aliases)
 
 
@@ -346,6 +380,7 @@ def _trace_int(key: tuple[str, ...], label: str, help_text: str, low: int, high:
     return Field("trace." + ".".join(key), (PROFILE, "trace", *key), label, help_text, kind="int",
                  default=default, minimum=low, maximum=high, target=target, advanced=advanced,
                  enabled_when=_trace_requested, requires="Enable trace recording first.",
+                 visible_when=_module_mode if key[0] == "transport" and key[1] != "max_flush_latency_ms" else None,
                  guided_help=guided)
 
 
@@ -397,8 +432,10 @@ def _summary_channels(view: View) -> str:
 def _summary_callbacks(view: View) -> str:
     b = view.doc.get("bindings", {}) if isinstance(view.doc.get("bindings"), dict) else {}
     required = []
+    if _clock_needed(view):
+        required.append("clock")
     if _runtime(view):
-        required.extend(("clock", "sample"))
+        required.append("sample")
     if _runtime_direct_write(view):
         required.append("write")
     if _busy_needed(view):
@@ -408,6 +445,14 @@ def _summary_callbacks(view: View) -> str:
     if _cpp_time(view):
         required.append("cpp_clock")
     missing = [k for k in required if not b.get(k)]
+    if _core_transport(view):
+        required = ["write"]
+        if _core_read_needed(view):
+            required.append("read")
+        if view.get((PROFILE, "core", "write_borrows_buffer"), False):
+            required.append("busy")
+        missing.extend(key for key in required
+                       if not view.get((PROFILE, "core", key), CORE_DEFAULTS[key]))
     return tr("all required callbacks named") if not missing else tr("missing: ") + ", ".join(missing)
 
 
@@ -416,7 +461,8 @@ def _summary_trace(view: View) -> str:
         return tr("off")
     events = [k for k in ("isr", "scheduler", "flow") if view.trace(k)]
     mode = view.get((PROFILE, "trace", "transport", "mode"), "dedicated_trace")
-    return tr("recording") + (" + " + ", ".join(events) if events else "") + f", {mode}"
+    link = tr("Shared Core transport") if _core_mode(view) else mode
+    return tr("recording") + (" + " + ", ".join(events) if events else "") + f", {link}"
 
 
 def _summary_build(view: View) -> str:
@@ -446,6 +492,10 @@ SECTIONS: list[Section] = [
                       target="KYMO_ENABLED",
                       guided_help="Leave this ticked. Untick it only for a build in which KymoCore should "
                                   "disappear completely, e.g. the finished product. Your settings are kept."),
+                Field("profile.integration", (PROFILE, "integration"), "Firmware integration",
+                      "Core uses one connection and one main loop for the selected features.",
+                      kind="choice", default="modules", target="KYMO_ENABLE_CORE",
+                      choices=(("modules", "Individual modules"), ("core", "Shared Core connection"))),
                 Field("profile.preset", (PROFILE, "preset"), "What do you want to do?",
                       "Tick the goals this build serves; they combine freely. Each ticked goal "
                       "appears as its own section in the sidebar, where you set it up.",
@@ -466,7 +516,8 @@ SECTIONS: list[Section] = [
                      "where they are drawn as live curves. This wizard asks a few questions and then "
                      "writes the matching configuration files for your firmware. Nothing is final: "
                      "every answer can be changed later.",
-        diagnostic_prefixes=("project_name", "profiles.{profile}.enabled", "profiles.{profile}.preset",
+        diagnostic_prefixes=("project_name", "profiles.{profile}.enabled", "profiles.{profile}.integration",
+                             "profiles.{profile}.preset",
                              "active_profile", "schema_version", "core_config_api_version", "profiles"),
         summary=_summary_project, order=10),
     Section(
@@ -474,12 +525,10 @@ SECTIONS: list[Section] = [
         "How your values get to KymoStudio. The signals themselves are listed under 'Channels'.",
         groups=(
             Group("How values are sent", fields=(
-                _feature("runtime", "Send automatically at a fixed rhythm (KymoRuntime_init / KymoRuntime_main)",
+                _feature("runtime", "Send automatically at a fixed interval",
                          "KymoCore samples your channels on schedule; recommended for most projects.",
                          "KYMO_ENABLE_RUNTIME",
-                         guided="Leave ticked unless you know otherwise. KymoCore then reads your "
-                                "measurements by itself at a fixed rhythm (e.g. every 20 ms) and sends them. "
-                                "Your program only calls KymoRuntime_init() once and KymoRuntime_main() in its main loop.",
+                         guided="KymoCore reads your measurements at a fixed interval, for example every 20 ms.",
                          cost="72 B + 4 B per channel RAM"),
                 _feature("cpp", "Send values yourself, whenever you want (KymoSender)",
                          "Send single values whenever your code decides, in addition to or instead of "
@@ -559,10 +608,18 @@ SECTIONS: list[Section] = [
                 _watch_field("min_period_ms", "Shortest period (ms)",
                              "Requests below this period are rejected.", kind="int", minimum=1,
                              maximum=60000, target="KYMO_WATCH_MIN_PERIOD_MS", advanced=True),
-            ), description="Generates kymo_generated_watch.cpp; call kymo_generated_watch_init() once "
-                           "at start-up."),
+            )),
+            Group("Core Watch channels", (
+                _core_field("watch_first_channel", "First Watch channel",
+                            "First channel reserved for live variables in the shared Core connection.",
+                            kind="int", minimum=0, maximum=255, target="KymoCoreWatchConfig.firstChannel"),
+                _core_field("watch_last_channel", "Last Watch channel",
+                            "Last channel reserved for live variables in the shared Core connection.",
+                            kind="int", minimum=0, maximum=255, target="KymoCoreWatchConfig.lastChannel"),
+            ), visible_when=_core_mode),
         ),
-        diagnostic_prefixes=("profiles.{profile}.features.watch", "watch"),
+        diagnostic_prefixes=("profiles.{profile}.features.watch", "profiles.{profile}.core.watch_first_channel",
+                             "profiles.{profile}.core.watch_last_channel", "watch"),
         summary=_summary_watch, visible_when=_watch, order=34),
     Section(
         "channels", "Channels",
@@ -576,9 +633,8 @@ SECTIONS: list[Section] = [
         summary=_summary_channels, visible_when=_runtime, order=38),
     Section(
         "memory", "Watch memory (stacks and heap)",
-        "Shows how full your task stacks and your heap get, as named curves in KymoStudio. Nothing else "
-        "to set here. In your code you list the tasks and heaps and call KymoMemory_init with one "
-        "function that reads their current values (up to 8 entries by default, KYMO_MAX_MEMORY_ENTRIES).",
+        "Shows task stack and heap usage in KymoStudio. In your firmware, provide the entries and "
+        "a callback that reads their current values (up to KYMO_MAX_MEMORY_ENTRIES).",
         diagnostic_prefixes=("profiles.{profile}.features.memory",),
         summary=_summary_on, visible_when=lambda v: v.feature("memory"), order=36),
     Section(
@@ -586,10 +642,11 @@ SECTIONS: list[Section] = [
         "KymoCore never touches hardware itself. You name small functions in your own code; "
         "the generated configuration calls them. Their implementations stay in your project.",
         groups=(
-            Group("Required functions", goal="values", fields=(
+            Group("Required functions", fields=(
                 _binding("clock", "Time function",
                          "Enter the name of your function that returns the milliseconds since start.",
-                         "uint32_t clock(void *user)", placeholder="kymo_port_clock_ms", need=_runtime,
+                         "uint32_t clock(void *user)", placeholder="kymo_port_clock_ms", need=_clock_needed,
+                         enabled_when=_runtime_or_core_transport,
                          example="uint32_t {name}(void *user)\n{\n    return millis();\n}"),
                 _binding("sample", "Measurement function",
                          "Enter the name of your function that reads a measurement. KymoCore passes the "
@@ -607,6 +664,7 @@ SECTIONS: list[Section] = [
                          "uint8_t write(void *user, const uint8_t *bytes, uint8_t length)",
                          enabled_when=_runtime_direct_write,
                          requires="Not used: telemetry goes through the shared trace link.",
+                         visible_when=_module_mode,
                          placeholder="kymo_port_write", need=_runtime_direct_write,
                          example="uint8_t {name}(void *user, const uint8_t *bytes, uint8_t length)\n{\n"
                                  "    return (uint8_t)Serial.write(bytes, length);\n}"),
@@ -614,6 +672,27 @@ SECTIONS: list[Section] = [
                                   "and enter their names here; the generated files call them. Not written "
                                   "yet? Use the grey suggested names: the 'init-port' command creates a "
                                   "starter file containing exactly these functions."),
+            Group("Shared Core transport", (
+                _core_field("write", "Core send function",
+                            "Sends bytes and returns the number the driver accepted.",
+                            kind="text", target="size_t write(void *, const uint8_t *, size_t)",
+                            need=_core_transport),
+                _core_field("read", "Core receive function",
+                            "Copies available bytes without blocking. Parameters and Watch require it.",
+                            kind="identifier", target="size_t read(void *, uint8_t *, size_t)",
+                            need=_core_read_needed),
+                _core_field("rx_buffer_bytes", "Core receive buffer (bytes)",
+                            "Limits the number of received bytes processed per call to KymoCore_main.",
+                            kind="int", minimum=1, maximum=65535,
+                            target="KymoCoreConfig.rxBufferSizeBytes"),
+                _core_field("write_borrows_buffer", "Core driver keeps the transmit buffer",
+                            "Enable if the driver continues to use the bytes after the send function returns.",
+                            target="KymoCoreConfig.isBusyCbk"),
+                _core_field("busy", "Core busy check",
+                            "Returns nonzero while the driver owns the transmit buffer.",
+                            kind="identifier", target="uint8_t busy(void *)",
+                            need=lambda v: bool(v.get((PROFILE, "core", "write_borrows_buffer"), False))),
+            ), visible_when=_core_transport),
             Group("Transmission safety and decoding", goal="all", fields=(
                 _feature("crc", "CRC checksum on sent frames",
                          "Detects transmission errors on noisy links. Older receivers require it.",
@@ -634,7 +713,8 @@ SECTIONS: list[Section] = [
                 Field("bindings.write_borrows_buffer", ("bindings", "write_borrows_buffer"),
                       "Driver keeps the bytes after write() returns (DMA/USB)",
                       "Then a busy function is required so KymoCore does not overwrite the frame "
-                      "while it is still being sent.", default=True, enabled_when=_runtime,
+                      "while it is still being sent.", default=True, enabled_when=_runtime_direct_write,
+                      visible_when=_module_mode,
                       requires="Needs the telemetry runtime.", target="KymoConfig.busy",
                       guided_help="Tick if your driver sends in the background (DMA, many USB stacks) and "
                                   "still uses the bytes after your send function returned. Then the 'Busy "
@@ -643,17 +723,20 @@ SECTIONS: list[Section] = [
                          "Enter the name of your function that returns 1 while the driver is still sending "
                          "the last data, otherwise 0. Only needed when the box above is ticked.",
                          "uint8_t busy(void *user)", placeholder="kymo_port_busy", need=_busy_needed,
+                         visible_when=_module_mode,
                          example="uint8_t {name}(void *user)\n{\n    return uart_dma_busy ? 1 : 0;\n}"),
                 _binding("service", "Service function",
                          "Name of a function KymoCore calls on every cycle, e.g. to keep a WiFi connection "
                          "alive. Leave empty if you do not need it.",
                          "void service(void *user)", placeholder="kymo_port_service", need=_never,
+                         enabled_when=_runtime_or_core_transport,
                          example="void {name}(void *user)\n{\n    wifi_client.poll();\n}"),
             ), description="How the bytes leave your microcontroller."),
-            Group("Extra data for your functions", goal="values", fields=(
+            Group("Extra data for your functions", fields=(
                 _binding("clock_user", "Object for the time function",
                          "Name of a global object that KymoCore passes to your time function as user.",
-                         "KymoConfig.clock_user", advanced=True, need=_never, placeholder="my_timer",
+                         "KymoConfig.clock_user / KymoCoreConfig.pClockContext", advanced=True,
+                         enabled_when=_runtime_or_core_transport, need=_never, placeholder="my_timer",
                          example="static MyTimer {name};    /* your function receives &{name} as user */"),
                 _binding("sample_user", "Object for the measurement function",
                          "Name of a global object that KymoCore passes to your measurement function as user.",
@@ -662,7 +745,8 @@ SECTIONS: list[Section] = [
                 _binding("transport_user", "Object for the send functions",
                          "Name of a global object that KymoCore passes to your send, busy and service "
                          "functions as user.",
-                         "KymoConfig.transport_user", advanced=True, need=_never, placeholder="my_uart",
+                         "KymoConfig.transport_user / KymoCoreConfig.pTransportContext", advanced=True,
+                         enabled_when=_runtime_or_core_transport, need=_never, placeholder="my_uart",
                          example="static MyUart {name};    /* your functions receive &{name} as user */"),
             ), advanced=True,
                description="Optional, usually left empty. Every function above receives a parameter "
@@ -694,9 +778,9 @@ SECTIONS: list[Section] = [
         guided_intro="KymoCore runs on any microcontroller because it never talks to the hardware "
                      "itself. Instead it calls a few functions from your own program: one for the time, "
                      "one that reads a measurement and one that sends bytes. Here you only enter their names.",
-        diagnostic_prefixes=("bindings", "profiles.{profile}.features.crc",
+        diagnostic_prefixes=("bindings", "profiles.{profile}.core", "profiles.{profile}.features.crc",
                              "profiles.{profile}.features.crc_table", "profiles.{profile}.features.decoder"),
-        summary=_summary_callbacks, visible_when=lambda v: v.feature("runtime") or v.feature("cpp"),
+        summary=_summary_callbacks, visible_when=lambda v: _runtime_or_core_transport(v) or _cpp(v),
         order=40),
     Section(
         "trace", "Execution tracing",
@@ -705,9 +789,8 @@ SECTIONS: list[Section] = [
         groups=(
             Group("What is recorded", fields=(
                 Field("trace.enabled", (PROFILE, "trace", "enabled"), "Trace recording",
-                      "Compiles the recorder, the KYMO_TRACE_* macros and the transport mux.",
-                      guided_help="Leave ticked to record when your functions run. You mark the "
-                                  "interesting places in your code with KYMO_TRACE_* macros.",
+                      "Compiles the recorder, instrumentation and trace transport.",
+                      guided_help="Mark the places in your firmware where you want to record an event.",
                       target="KYMO_ENABLE_TRACE", enabled_when=_on,
                       requires="Enable KymoCore for this profile first.", on_change=_mark_custom),
                 Field("trace.isr", (PROFILE, "trace", "isr"), "Interrupts",
@@ -796,7 +879,7 @@ SECTIONS: list[Section] = [
                       kind="choice", default="dedicated_trace",
                       choices=(("dedicated_trace", "Trace only on this link"),
                                ("shared_v2", "Shared with telemetry")),
-                      target="KymoMuxConfig.next_data", enabled_when=_trace_requested,
+                      target="KymoMuxConfig.next_data", enabled_when=_trace_requested, visible_when=_module_mode,
                       requires="Enable trace recording first."),
                 _trace_int(("transport", "max_frame_bytes"), "Largest frame (bytes)",
                            "Maximum bytes your link sends at once (64..240).", 64, 240, 128,
@@ -808,14 +891,15 @@ SECTIONS: list[Section] = [
                            "Upper bound of bytes sent per cycle.", 1, 65535, 256, advanced=True),
                 _trace_int(("transport", "max_flush_latency_ms"), "Health interval (ms)",
                            "How often a health record is sent.", 1, 2147483647, 10,
-                           "KymoMuxConfig.health_period_ticks", advanced=True),
+                           "KymoMuxConfig.health_period_ticks / KymoCoreTraceConfig.healthPeriodTicks"),
                 Field("trace.transport.write_borrows_buffer",
                       (PROFILE, "trace", "transport", "write_borrows_buffer"),
                       "Driver keeps the bytes after write() returns",
                       "Then the transport busy function is required.", default=False,
                       guided_help="Tick only if your driver sends in the background (DMA, USB) and then "
                                   "fill in 'Link busy' below.",
-                      enabled_when=_trace_requested, requires="Enable trace recording first."),
+                      enabled_when=_trace_requested, visible_when=_module_mode,
+                      requires="Enable trace recording first."),
             )),
             Group("Trace functions", fields=(
                 _trace_binding("clock", "Trace clock", "Returns the free-running tick counter.",

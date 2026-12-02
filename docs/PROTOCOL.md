@@ -160,6 +160,11 @@ Python encoding uses `encode_data_point(point, timestamp_us=True)`.
 
 ## Embedded sender interface
 
+For the recommended application entry in 8.0.0, use `kymo_core.h` and the
+selected feature headers: Core Init, feature Inits, then `KymoCore_main`.
+See [Core and features](CORE_ENTRY.md). The explicit Runtime and C++ sender
+described below remain alternatives and emit the same DATA wire format.
+
 The default firmware build supports scalar Y only. Enable `KYMO_ENABLE_X`,
 `KYMO_ENABLE_Z` and/or `KYMO_ENABLE_TIMESTAMP` for optional fields, and
 `KYMO_ENABLE_CPP` for the C++ sender. The default C Init/Main runtime can

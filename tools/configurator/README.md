@@ -49,13 +49,42 @@ Diagnostics have stable codes and JSON field paths; `validate --json` emits them
 
 `init-port` creates callback templates for the active profile in a new directory. If runtime or trace is enabled, compilation stops until you replace the TODOs with implementations for your target platform.
 
+## Firmware integration per profile
+
+Under **Goal & profile → Firmware integration**, choose **Shared Core connection**
+to use the KymoCore 8 Core API. In JSON, set `integration` to `"core"` inside
+the selected profile. The default is `"modules"`, including for existing
+projects without this field. Both modes use schema 2.
+
+In Core mode, configure the callbacks in **Callbacks & transport**. `core.write`
+defaults to `kymo_port_core_write` and uses a `size_t` byte count and return
+value. Set `core.read` for Parameters or Watch. Its receive buffer defaults
+to 64 bytes and limits input per Main call. Set `core.write_borrows_buffer`
+and supply `core.busy` when the driver retains the buffer after Write returns.
+Plot, Watch and Memory use the millisecond clock in `bindings.clock`.
+
+Include `kymo_generated_config.h` and call `kymo_generated_core_init()` once.
+After `KYMO_OK`, call `KymoCore_main()` from your firmware loop. The snapshot
+provides the transport buffers, Plot channels, Watch ranges and Trace metadata.
+If enabled, define `const KymoCoreParamConfig kymo_port_parameters` and
+`const KymoCoreMemoryConfig kymo_port_memory` in application code, with tables
+and callback contexts that live as long as Core. Use `init-port` for matching
+callback and configuration stubs. The generated header can be used from C
+and C++.
+
+Watch reserves channels 248–255 by default. Use `core.watch_first_channel` and
+`core.watch_last_channel` to select an interval that is free across Plot,
+Parameters and Memory. Core schedules Trace on its shared transport and uses
+the Core frame size and service limits. The dedicated Trace writer and the
+module-mode mux settings apply to module profiles.
+
 ## Generated files and build exports
 
-Each snapshot contains `kymo_user_config.h`, `kymo_generated_config.h/.cpp`, trace ID/dictionary development files, a manifest with hashes, and GCC, CMake, and PlatformIO export files. PlatformIO uses both `kymo_build_export.py` (pre-build global include/definitions) and `kymo_build_sources.py` (generated source). The C++ configuration uses the explicit-instance runtime API in KymoCore 8: a static `KymoChannel` table and a `KymoConfig` with `channels`, `channel_count`, `clock_ms`, `sample`, `write`, optional `busy`/`service` and user pointer bindings; `KYMO_MAX_CHANNELS` is sized to the channel table. It references callbacks by validated identifier and never owns their implementations. Keep those implementations in a hand-maintained port source file.
+Each snapshot contains `kymo_user_config.h`, `kymo_generated_config.h/.cpp`, trace ID/dictionary development files, a manifest with hashes, and GCC, CMake, and PlatformIO export files. PlatformIO uses both `kymo_build_export.py` (pre-build global include/definitions) and `kymo_build_sources.py` (generated source). In module profiles, the C++ configuration uses the explicit-instance runtime API in KymoCore 8. It generates a static `KymoChannel` table and a `KymoConfig` with `channels`, `channel_count`, `clock_ms`, `sample`, `write`, optional `busy`/`service` and user pointer bindings. In both modes, `KYMO_MAX_CHANNELS` is sized to the channel table. Keep the implementations of the referenced callbacks in a hand-maintained port source file.
 
 When the optional C++ sender is enabled, `bindings.cpp_stream` names a user-owned `KymoStream &` reference, which may refer to an instance of an application subclass. Do not declare an abstract `KymoStream` object. The generated `kymo_generated_sender` is default-constructed without calling user bindings; after the stream and clock are ready, call `kymo_generated_init_cpp_sender()` before using the sender. With effective timestamps enabled, initialization installs the configured no-argument `uint32_t` clock through `KymoSender::setClock` and samples it once as the start epoch. With timestamps disabled, an omitted `cpp_timestamp_default` defaults to false. An explicit true request while effective timestamps are off is invalid.
 
-The generated user header is intended to be selected project-wide using `KYMO_USER_CONFIG_HEADER`, so application and Core translation units resolve the same values. For CMake, include `kymo_build_export.cmake` and call `kymo_configure_targets(application_target core_target)` after defining both targets. GCC variables can be included in a make-based build. PlatformIO uses the generated pre/post scripts to add the snapshot include path and generated sources. Each export includes `kymo_generated_watch.cpp` when the profile requests live variables.
+The generated user header is intended to be selected project-wide using `KYMO_USER_CONFIG_HEADER`, so application and Core translation units resolve the same values. For CMake, include `kymo_build_export.cmake` and call `kymo_configure_targets(application_target core_target)` after defining both targets. GCC variables can be included in a make-based build. PlatformIO uses the generated pre/post scripts to add the snapshot include path and generated sources. Module profiles that request live variables also export `kymo_generated_watch.cpp`.
 
 If the Make export's include path contains spaces, set `KYMO_SNAPSHOT_DIR` to the snapshot directory before including the export.
 
