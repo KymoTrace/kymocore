@@ -21,6 +21,7 @@ def ram_parts() -> dict[str, tuple[str, str]]:
         "watch": (tr("Watch variables"), style.SUCCESS),
         "runtime": (tr("Runtime and channels"), style.WARNING),
         "control": (tr("Return channel"), style.TEXT_SECONDARY),
+        "core_buffers": (tr("Core transport buffers"), style.TEXT_SECONDARY),
         "parameters": (tr("Adjust values live"), style.TEXT_SECONDARY),
         "memory": (tr("Watch memory (stacks and heap)"), style.TEXT_SECONDARY),
     }

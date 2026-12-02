@@ -5,10 +5,15 @@
 Alle Befehle werden aus dem Repository-Wurzelverzeichnis ausgeführt,
 sofern kein anderes Arbeitsverzeichnis genannt ist.
 
+KymoCore **8.0.0** ist seit 15.11.2026 auf PlatformIO veröffentlicht.
+Die folgenden Release-Befehle sind eine Vorlage für die **nächste freie Version**;
+8.0.0 darf nicht erneut veröffentlicht oder dessen Tag verschoben werden.
+
 ## Separate development checkout
 
-Library development takes place in `Plotter/KymoCore`, on the official `main`
-branch. `Plotter/KymoProbe/lib/KymoCore` is a consumer checkout pinned to a
+Library development takes place in a separate checkout/worktree of the official
+`KymoTrace/kymocore` repository. The directory name is not the branch name; verify
+`git status --short --branch` before preparing a release. `Plotter/KymoProbe/lib/KymoCore` is a consumer checkout pinned to a
 published release tag. Do not develop the library in that consumer checkout.
 Run `python tools/test_package.py` here to validate the exported archive and
 build real Uno/ESP32 consumers before publishing. Then update the Probe pin.
@@ -56,7 +61,8 @@ pio run -d examples/stm32/uart_example -e nucleo_f401re
 Archivinhalt und lokale Dokumentationslinks, kompiliert und startet das
 portable Beispiel und baut den vollständigen README-Sketch auf Uno und ESP32.
 Diese Verbraucher installieren ausschließlich das Archiv, keine Repo-Symlinks.
-Der schnelle Modus `--skip-firmware` lässt nur die beiden Boardbuilds aus.
+Der schnelle Modus `--skip-firmware` lässt alle Firmwarebuilds aus, auch den
+zusätzlichen ESP32-Build mit allen fünf Core-Features.
 Buildartefakte und getrennte Verbraucher liegen unter `.pio/package/`.
 
 Ergebnis ist `KymoCore-8.0.0.tar.gz` mit separater SHA256-Datei. Das Archiv
@@ -64,9 +70,9 @@ enthält den aktuellen Arbeitsstand einschließlich neuer, noch uncommitteter
 Dateien. Nach Änderungen neu packen und prüfen. CI prüft das Paket ebenfalls;
 ein lokal erfolgreicher Lauf beweist keinen erfolgreichen Remote-CI-Lauf.
 
-Die Dokumentationsbilder können mit Pillow neu erzeugt werden:
-`python tools/render_library_diagrams.py`. Pillow ist nur ein Dokuwerkzeug,
-keine Abhängigkeit der Library oder des Paketchecks.
+Die Dokumentationsbilder liegen unter `docs/images/`. Der früher genannte
+Generator `tools/render_library_diagrams.py` ist nicht Teil dieses Repositorys;
+die mitgelieferten Bilder benötigen beim Paketbau keine Generierung.
 
 ## Vor dem Upload noch festlegen beziehungsweise prüfen
 

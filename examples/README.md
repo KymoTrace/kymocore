@@ -1,12 +1,15 @@
 # Small KymoCore reference examples
 
-KymoCore includes a few small single-purpose reference examples. Each keeps its telemetry
-setup in a self-contained source file: include `kymo_modules.h`, describe
-the channels, provide clock/sample/write callbacks, fill a `KymoConfig` by name,
-then call `KymoRuntime_init` once and `KymoRuntime_main` cyclically.
+Start with the public Core examples for KymoCore 8.0.0: include `kymo_core.h`
+and selected feature headers, initialize Core and features, then call only
+`KymoCore_main`. Fixed configurations and tables are declared before the entry
+function. The smaller Runtime examples remain explicit Plot-only alternatives
+using `kymo_modules.h`, `KymoConfig` and `KymoRuntime_init/main`.
 
 | Example | Purpose | Build from the repository root |
 |---|---|---|
+| [Core parameters](core_parameters/README.md) | Public Core plus parameter read/write | `python examples/core_parameters/run.py` |
+| [Core five features](core_features/README.md) | Plot, Parameters, Watch, Memory and Trace on one Core | `python examples/core_features/run.py` |
 | [basic](basic/README.md) | Portable C Init/Main without a hardware SDK | See its README |
 | [quickstart](arduino/quickstart/README.md) | Two Arduino ADC variables bound without a sample callback | `pio run -d examples/arduino/quickstart -e uno` |
 | [simple analog](arduino/simple_analog_example/README.md) | Two Arduino UART waveform channels | `pio run -d examples/arduino/simple_analog_example -e uno` |

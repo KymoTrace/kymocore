@@ -64,15 +64,21 @@ instrumentation; unguarded low-level API calls deliberately fail in an off build
 | **Many channels, own rate** | Up to 256 channels, each with its own sampling interval. A round-robin scheduler decides whose turn it is. |
 | **More than one number** | Y, XY or XYZ per data point, optionally with a timestamp and CRC checksum. |
 | **Compact on the wire** | 9–21 bytes per data point, float32, little endian. A fixed, documented [protocol](docs/PROTOCOL.md). |
-| **Never blocks** | Call `KymoRuntime_init()` once, then `KymoRuntime_main()` cyclically. Runs without RTOS, heap, exceptions or RTTI. |
-| **Any interface** | UART, USB CDC, Wi-Fi/TCP, UDP, MQTT, CAN …: you provide a `write` callback, KymoCore provides the bytes. |
+| **Never blocks** | Call `KymoCore_init()`, then the selected feature Inits; call only `KymoCore_main()` cyclically. Runs without RTOS, heap, exceptions or RTTI. |
+| **Any interface** | UART, USB CDC, Wi-Fi/TCP, UDP, MQTT, CAN …: you provide a `writeBytesCbk` callback, KymoCore provides the bytes. |
 | **Slow links included** | Partial transfers, backpressure and borrowed DMA buffers are handled cleanly. |
 | **Only what you need** | X, Z, timestamp, CRC, decoder and the C++ API can each be enabled at compile time. The default is minimal. |
 | **C and C++** | C++11 core with a C-compatible API, usable from C99 projects too. |
 
-The optional [Endpoint](docs/ENDPOINT.md) combines separate Plot, Parameter,
-Watch, Memory and Trace modules behind one cyclic Main call. Each feature has
-its own configuration and header. See the [complete integration example](examples/integration/README.md).
+The [public Core interface](docs/CORE_ENTRY.md) coordinates Plot, Parameters,
+Watch, Memory and Trace on one connection. Include `kymo_core.h` plus each selected
+`kymo_core_<feature>.h`, initialize Core and those features, then call only
+`KymoCore_main()`. A feature is processed only after successful Init; an empty Core
+is valid. All feature Inits must finish before the first Main call.
+
+See the [complete Core example](examples/core_features/README.md).
+For application-owned instances or explicit shutdown, the
+[Endpoint interface](docs/ENDPOINT.md) remains available.
 
 ## What it is used for
 
@@ -85,12 +91,10 @@ its own configuration and header. See the [complete integration example](example
 
 ## How it works
 
-![From measurement to chart](docs/images/architecture.png)
-
-1. **Your application** provides the clock and the measurement function and defines which channels are sampled how often.
-2. **KymoCore** decides which channel is due, calls your measurement function and encodes the frame.
-3. **Your transport** (UART, USB, TCP, UDP, MQTT …) takes the bytes, piece by piece if necessary.
-4. **KymoStudio** reassembles the data stream, checks it and draws the curves.
+1. **Your application** defines persistent buffers, callbacks and feature configurations, then initializes Core and the selected features.
+2. **`KymoCore_main()`** receives commands, dispatches them to initialized features and coordinates their outgoing frames. Plot requests due values through its sample callback.
+3. **Your transport callbacks** read and write bytes through UART, USB, TCP or another driver; partial writes continue on subsequent Main calls.
+4. **KymoStudio** sends control requests, reassembles received frames and displays measurements and traces.
 
 The library deliberately contains **no hardware drivers**. That keeps it the
 same on every platform, from the Arduino Uno to an STM32 with DMA.
@@ -102,96 +106,114 @@ Add this to your project's `platformio.ini`:
 ```ini
 lib_deps =
     codename666/KymoCore @ 8.0.0
+build_flags =
+    -DKYMO_ENABLE_CORE=1
+    -DKYMO_ENABLE_RUNTIME=1
 ```
 
 ### Complete example for Arduino and ESP32
 
 The following content for `src/main.cpp` sends a synthetic sawtooth between 0
-and just below 1 on channel 0 every 20 ms. It uses only the default settings.
+and just below 1 on channel 0 every 20 ms. It enables Core and Plot with the build flags above.
 The serial interface is reserved for binary data; diagnostic output would
 corrupt the same data stream.
 
 ```cpp
 #include <Arduino.h>
-#include <kymo_modules.h>
+#include <kymo_core.h>
+#include <kymo_core_plot.h>
 
-static KymoContext context = {};
-static KymoStatus lastStatus = KYMO_BAD_CONFIG;
-/* period_ms, id, flags: channel 0, every 20 ms, scalar value only. */
-static const KymoChannel channels[] = {{20U, 0U, 0U}};
+static const uint32_t SERIAL_BAUD = 115200UL;
+static const uint32_t SAMPLE_PERIOD_MS = 20U;
+static const uint32_t WAVE_PERIOD_MS = 1000U;
+static const uint8_t PLOT_CHANNEL_ID = 0U;
+
+static float sawtooth = 0.0f;
+static uint8_t txBufferAv[KYMO_FRAME_MAX_SIZE];
+static const KymoChannel channelsAv[] = {{SAMPLE_PERIOD_MS, PLOT_CHANNEL_ID, 0U}};
+static const float *const valuesAv[] = {&sawtooth};
+static KymoPlotBinding binding = {channelsAv, valuesAv, KYMO_COUNT_OF(channelsAv)};
+static KymoStatus status = KYMO_BAD_CONFIG;
 
 /**
- * readClockMs
+ * @brief Provide the device's monotonic millisecond clock.
+ * @param[in] pContext Unused.
+ * @return Current millisecond tick.
  */
-static uint32_t readClockMs(void *user)
+static uint32_t Main_readClockMs(void *pContext)
 {
-    uint32_t result = static_cast<uint32_t>(millis());
-    (void)user;
-    return result;
+    uint32_t currentTimeMs = static_cast<uint32_t>(millis());
+    (void)pContext;
+    return currentTimeMs;
 }
 
 /**
- * readSample
+ * @brief Copy only the bytes that fit in the serial TX buffer now.
+ * @param[in] pContext Unused.
+ * @param[in] pBytesAv Bytes offered by Core; not retained by this adapter.
+ * @param[in] byteCount Number of offered bytes.
+ * @return Number accepted; zero or a partial write is allowed.
  */
-static uint8_t readSample(void *user, uint8_t id, KymoSample *out)
+static size_t Main_writeBytes(void *pContext, const uint8_t *pBytesAv, size_t byteCount)
 {
-    uint8_t result = 0U;
-    (void)user;
-    (void)id;
-    if (out != nullptr) {
-        out->value = static_cast<float>(millis() % 1000UL) / 1000.0f;
-        result = 1U;
-    }
-    return result;
-}
-
-/**
- * writeBytes
- */
-static uint8_t writeBytes(void *user, const uint8_t *bytes, uint8_t length)
-{
-    uint8_t result = 0U;
-    int available = Serial.availableForWrite();
-    (void)user;
-    if ((bytes != nullptr) && (available > 0)) {
-        if (available < length) {
-            length = static_cast<uint8_t>(available);
+    size_t acceptedByteCount = 0U;
+    int availableByteCount = Serial.availableForWrite();
+    (void)pContext;
+    if ((pBytesAv != nullptr) && (availableByteCount > 0))
+    {
+        if (static_cast<size_t>(availableByteCount) < byteCount)
+        {
+            byteCount = static_cast<size_t>(availableByteCount);
         }
-        result = static_cast<uint8_t>(Serial.write(bytes, length));
+        acceptedByteCount = Serial.write(pBytesAv, byteCount);
     }
-    return result;
+    return acceptedByteCount;
 }
 
-/**
- * setup
- */
-static const KymoConfig runtimeConfig =
+/** @brief Callbacks first, then contexts and persistent buffers. */
+static const KymoCoreConfig coreConfig =
 {
-    channels, /* channels */
-    KYMO_COUNT_OF(channels), /* channel_count */
-    readClockMs, /* clock_ms */
-    readSample, /* sample */
-    writeBytes, /* write */
-    nullptr, /* busy */
-    nullptr, /* service */
-    nullptr, /* clock_user */
-    nullptr, /* sample_user */
-    nullptr, /* transport_user */
+    nullptr,             /* readBytesCbk: this example only sends Plot data */
+    Main_writeBytes,     /* writeBytesCbk */
+    nullptr,             /* isBusyCbk: Serial.write copies accepted bytes */
+    nullptr,             /* serviceCbk */
+    Main_readClockMs,    /* clockMsCbk */
+    nullptr,             /* pTransportContext */
+    nullptr,             /* pClockContext */
+    txBufferAv,          /* pTxBufferAv */
+    sizeof(txBufferAv),  /* txBufferSizeBytes */
+    nullptr,             /* pRxBufferAv */
+    0U                   /* rxBufferSizeBytes */
 };
 
+/** @brief Sample bound variables using the public Plot interface. */
+static const KymoCorePlotConfig plotConfig =
+{
+    KymoCorePlot_sampleBound, /* sampleCbk */
+    &binding,                /* pSampleContext */
+    channelsAv,              /* pChannelsAv */
+    KYMO_COUNT_OF(channelsAv) /* channelCount */
+};
+
+/** @brief Initialize hardware, Core, then the selected feature. */
 void setup()
 {
-    Serial.begin(115200);
-    lastStatus = KymoRuntime_init(&context, &runtimeConfig);
+    Serial.begin(SERIAL_BAUD);
+    status = KymoCore_init(&coreConfig);
+    if (status == KYMO_OK)
+    {
+        status = KymoCorePlot_init(&plotConfig);
+    }
 }
 
-/**
- * loop
- */
+/** @brief Update application values and run one bounded Core turn. */
 void loop()
 {
-    if ((lastStatus != KYMO_BAD_CONFIG) && (lastStatus != KYMO_IO_ERROR)) {
-        lastStatus = KymoRuntime_main(&context);
+    sawtooth = static_cast<float>(millis() % WAVE_PERIOD_MS)
+        / static_cast<float>(WAVE_PERIOD_MS);
+    if ((status == KYMO_OK) || (status == KYMO_IDLE) || (status == KYMO_BUSY))
+    {
+        status = KymoCore_main();
     }
 }
 ```
@@ -202,7 +224,7 @@ Close any open serial monitor first. A completely SDK-free, executable example
 is in [examples/basic](examples/basic/README.md).
 
 To plot existing variables without writing a sample callback, bind them with
-`KymoRuntime_sampleBound`: see the [Arduino quickstart](examples/arduino/quickstart/README.md).
+`KymoCorePlot_sampleBound`, as above. The standalone Runtime variant is shown in the [Arduino quickstart](examples/arduino/quickstart/README.md).
 
 ## Supported platforms
 
@@ -234,6 +256,7 @@ The complete specification with example frames is in [PROTOCOL.md](docs/PROTOCOL
 
 [All documentation](docs/README.md)
 
+- **[Core lifecycle and five features](docs/CORE_ENTRY.md):** headers, callbacks, activation and compile-out
 - **[Guide and API reference](docs/GUIDE.md):** configuration, scheduling, transports and sizing
 - **[Protocol](docs/PROTOCOL.md):** byte layout, CRC, example frames
 - **[Portable example](examples/basic/README.md):** runs on the PC without hardware

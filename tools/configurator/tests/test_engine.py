@@ -4,7 +4,7 @@ import tempfile, unittest
 from pathlib import Path
 from kymo_configurator.generation import check, generate
 from kymo_configurator.model import default_project
-from kymo_configurator.port_template import create_port_template
+from kymo_configurator.port_template import create_port_template, render_port_template
 from kymo_configurator.resolution import resolve_profile
 from kymo_configurator.validation import validate
 
@@ -24,6 +24,41 @@ class EngineTests(unittest.TestCase):
     def test_channel_errors_are_located(self):
         p=default_project(); p["channels"].append(dict(p["channels"][0]))
         self.assertIn("channels[1].id",[d.path for d in validate(p)])
+
+    def test_core_mode_is_opt_in_per_profile(self):
+        project = default_project()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            module = generate(project, "development", root / "development")
+            self.assertNotIn("KYMO_ENABLE_CORE", (module / "kymo_user_config.h").read_text())
+            self.assertIn("kymo_generated_config;", (module / "kymo_generated_config.h").read_text())
+            project["profiles"]["development"]["integration"] = "core"
+            generate(project, "development", root / "development")
+            self.assertTrue(check(project, "development", root / "development")[0])
+            self.assertEqual(resolve_profile(project, "production")["integration"], "modules")
+            port = render_port_template(project)["kymo_port.h"]
+            self.assertIn("size_t kymo_port_core_write(", port)
+            self.assertNotIn("kymo_port_write(", port)
+
+    def test_core_validates_receive_buffer_ownership_and_channel_reservations(self):
+        project = default_project()
+        profile = project["profiles"]["development"]
+        profile.update(integration="core", core={"write_borrows_buffer": True, "rx_buffer_bytes": 0})
+        profile["features"].update(parameters=True, watch=True, decoder=True)
+        project["channels"][0]["id"] = 248
+        prefix = "profiles.development.core"
+        self.assertEqual({d.path for d in validate(project)}, {
+            prefix + ".read", prefix + ".busy", prefix + ".rx_buffer_bytes",
+        })
+        profile["core"]["rx_buffer_bytes"] = 32
+        self.assertEqual(validate(project, "production"), [])
+        profile["core"].update(read="CorePort_read", busy="CorePort_busy", rx_buffer_bytes=32)
+        self.assertEqual([d.path for d in validate(project)], ["channels[0].id"])
+        project["channels"][0]["id"] = 0
+        self.assertEqual(validate(project), [])
+        port = render_port_template(project)
+        self.assertIn("size_t CorePort_read(", port["kymo_port.h"])
+        self.assertIn("const KymoCoreParamConfig kymo_port_parameters", port["kymo_port.cpp"])
 
     def test_unverified_scheduler_rejected_but_trace_warned(self):
         p=default_project(); t=p["profiles"]["development"]["trace"]; t.update(enabled=True,isr=True,scheduler=True)

@@ -1,4 +1,5 @@
-> Neuer Standardinstanz-Einstieg: [Core/Parameter-Prototyp](CORE_ENTRY.md).
+> Empfohlener Einstieg ab 8.0.0: [Core und alle fünf Features](CORE_ENTRY.md).
+> Diese Seite beschreibt die weiterhin verfügbare explizite Instanzverwaltung.
 
 # Endpoint und getrennte Feature-Module
 
@@ -19,12 +20,12 @@ heißen unmittelbar `kymo_plot`, `kymo_param`, `kymo_watch`, `kymo_memory` und
 
 | Header der expliziten Instanzschnittstelle | Öffentliche Aufgabe | Benötigter Modulschalter |
 |---|---|---|
-| [kymo_endpoint.h](../src/core/kymo_core_endpoint.h) | Basis-Config, Init, Main, RequestStop, Status | ENDPOINT und TX |
-| [features/kymo_plot.h](../src/features/plot/kymo_core_endpoint_plot.h) | Kanäle, Perioden, Sample-Callback, PlotInit | RUNTIME |
-| [features/kymo_param.h](../src/features/parameters/kymo_core_endpoint_param.h) | Parametertabelle und ParamInit | PARAMETERS und DECODER |
-| [features/kymo_watch.h](../src/features/watch/kymo_core_endpoint_watch.h) | Speicherbereiche, Reader, Kanalintervall und WatchInit | WATCH und DECODER |
-| [features/kymo_memory.h](../src/features/memory/kymo_core_endpoint_memory.h) | Speicher-Einträge, Reader, Perioden und MemoryInit | MEMORY |
-| [features/kymo_trace.h](../src/features/trace/kymo_core_endpoint_trace.h) | Recorder, Metadaten, Dictionary, TraceInit und Instrumentierung | TRACE |
+| [kymo_core_endpoint.h](../src/core/kymo_core_endpoint.h) | Basis-Config, Init, Main, RequestStop, Status | ENDPOINT und TX |
+| [kymo_core_endpoint_plot.h](../src/features/plot/kymo_core_endpoint_plot.h) | Kanäle, Perioden, Sample-Callback, PlotInit | RUNTIME |
+| [kymo_core_endpoint_param.h](../src/features/parameters/kymo_core_endpoint_param.h) | Parametertabelle und ParamInit | PARAMETERS und DECODER |
+| [kymo_core_endpoint_watch.h](../src/features/watch/kymo_core_endpoint_watch.h) | Speicherbereiche, Reader, Kanalintervall und WatchInit | WATCH und DECODER |
+| [kymo_core_endpoint_memory.h](../src/features/memory/kymo_core_endpoint_memory.h) | Speicher-Einträge, Reader, Perioden und MemoryInit | MEMORY |
+| [kymo_core_endpoint_trace.h](../src/features/trace/kymo_core_endpoint_trace.h) | Recorder, Metadaten, Dictionary, TraceInit und Instrumentierung | TRACE |
 
 Schalter heißen jeweils `KYMO_ENABLE_<NAME>`. ENDPOINT und TX sind standardmäßig
 aus. XY benötigt zusätzlich X, XYZ auch Z; diese bleiben Einstellungen des
@@ -44,7 +45,7 @@ Speicherbereitstellung; ihre Felder sind keine Erweiterungs-API.
    separaten RX-Puffer dauerhaft bereitstellen.
 3. `KymoCoreEndpointConfig` nach Namen füllen und `KymoCoreEndpoint_init()` aufrufen.
 4. Für jedes gewünschte Feature einen eigenen nullinitialisierten Kontext und
-   eine eigene Config bereitstellen; `KymoCoreEndpoint<Feature>_Init()` aufrufen.
+   eine eigene Config bereitstellen; `KymoCoreEndpoint<Feature>_init()` aufrufen.
 5. Jeden Init-Status prüfen. Erst danach `KymoCoreEndpoint_main()` regelmäßig aufrufen.
 
 Die konkreten Init-Namen sind `KymoCoreEndpointPlot_init`, `KymoCoreEndpointParam_init`,
@@ -55,8 +56,9 @@ Initialisierung verursacht keine physischen Port-Aufrufe.
 
 Ein Projekt kann die Instanzen so wie das Beispiel in eigenen CPP-Dateien
 kapseln. Dort lauten die Aufrufe `KymoApp_Init`, `KymoApp_PlotInit` usw. und
-`KymoApp_Main`. Diese Namen sind Projektfunktionen; die Library kennt keine
-globale Singleton-Instanz. Mehrere unabhängige Endpoints sind möglich.
+`KymoApp_Main`. Diese Namen sind Projektfunktionen. Dieser explizite Weg verwendet eigene
+Instanzen; der öffentliche Core-Einstieg verwaltet dagegen eine Standardinstanz
+in der Library. Mehrere unabhängige Endpoints sind auf dem expliziten Weg möglich.
 
 Die Basis-Config umfasst ausschließlich Transport und Uhr:
 
@@ -72,7 +74,7 @@ innerhalb der eigenen Echtzeitgrenzen zurückkehren; der Endpoint kann einen
 blockierenden Callback nicht unterbrechen.
 
 Für Plot-Kanäle, die nur `float`-Variablen senden, kann `KymoRuntime_sampleBound`
-mit einem `KymoPlotBinding` als `sample` und `sample_user` der
+mit einem `KymoPlotBinding` als `sampleCbk` und `pSampleContext` der
 `KymoCorePlotConfig` dienen. Es sind dieselben Tabellen wie bei
 `KymoRuntime_init`; ein eigener Sample-Callback entfällt.
 

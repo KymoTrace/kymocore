@@ -10,16 +10,18 @@ from __future__ import annotations
 import copy
 from decimal import Decimal
 from html import escape
+from pathlib import Path
 from typing import Callable
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QHBoxLayout, QHeaderView, QLabel,
+from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QFileDialog, QHBoxLayout, QHeaderView, QLabel,
                                QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit,
                                QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from .. import catalog
 from ..i18n import tr
+from ..port_template import create_port_template
 from . import style
 from .highlight import CodeHighlighter
 from .session import ProjectSession
@@ -66,7 +68,7 @@ class ChannelEditor(QWidget):
     HEADERS = ["ID", "Name", "Period (ms)", "Rate", "X", "Z", "Time", "Bytes/frame"]
     TIPS = ["Channel number 0..255; KymoStudio shows each ID as its own signal.",
             "Readable name shown in KymoStudio.",
-            "How often the value is read: 20 ms = 50 times per second. 0 = on every KymoRuntime_main call.",
+            "A period of 20 ms means 50 samples per second. A period of 0 samples on each processing turn.",
             "Resulting values per second.",
             "Send an X value as well (point instead of value over time).",
             "Send a Z value as well (3D point).",
@@ -143,7 +145,7 @@ class ChannelEditor(QWidget):
             widget.setEnabled(enabled)
         budget = self.session.doc.get("resources", {}).get("transport_bytes_per_second")
         summary = catalog.section("channels").summary(view) if catalog.section("channels").summary else ""
-        text = tr("Estimate: {summary}. Channels with period 0 depend on how often KymoRuntime_main runs.",
+        text = tr("Estimate: {summary}. The rate for channels with period 0 depends on the main loop.",
                   summary=summary)
         if isinstance(budget, int) and budget > 0:
             traffic = sum((1000.0 / c["period_ms"]) * (9 + 4 * sum(bool(c.get(k)) for k in ("x", "z", "timestamp")))
@@ -217,8 +219,8 @@ class RegistryEditor(QWidget):
         title = QLabel(tr("Symbol dictionary") if group == "symbols" else tr("Context dictionary"))
         title.setObjectName("groupTitle")
         layout.addWidget(title)
-        hint = QLabel(tr("Functions, scopes and markers you instrument with KYMO_TRACE_*; the ID is "
-                         "the symbol argument.") if group == "symbols" else
+        hint = QLabel(tr("Use these IDs as symbol arguments when instrumenting functions, scopes and markers.")
+                      if group == "symbols" else
                       tr("Tasks and interrupts that record events; the ID is the context argument."))
         hint.setObjectName("fieldHelp")
         hint.setWordWrap(True)
@@ -459,6 +461,43 @@ class ReviewPanel(QWidget):
             snapshot=snapshot, selector=self.session.output_path() / "active_generation.json"))
 
 
+class PortFileButton(QWidget):
+    """Writes the port file (kymo_port.h/.cpp) for the chosen board into a new folder."""
+
+    def __init__(self, session: ProjectSession, guided: bool = False):
+        super().__init__()
+        self.session = session
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 4, 0, 0)
+        self.button = QPushButton(tr("Create port file…"))
+        self.button.setToolTip(tr("Writes kymo_port.h and kymo_port.cpp with the functions named above into "
+                                  "a new folder 'kymo_port'. Existing files are never overwritten."))
+        self.button.clicked.connect(self.create)
+        self.result = QLabel("")
+        self.result.setObjectName("fieldHelp")
+        self.result.setWordWrap(True)
+        layout.addWidget(self.button)
+        layout.addWidget(self.result, 1)
+
+    def refresh(self) -> None:
+        pass
+
+    def create(self) -> None:
+        start = str(self.session.path.parent) if self.session.path else ""
+        folder = QFileDialog.getExistingDirectory(self, tr("Folder for the port file"), start)
+        if folder:
+            self.write_to(Path(folder) / "kymo_port")
+
+    def write_to(self, target: Path) -> None:
+        try:
+            created = create_port_template(self.session.doc, target)
+        except (FileExistsError, OSError, ValueError) as exc:
+            QMessageBox.warning(self, tr("Create port file…"), str(exc))
+            return
+        self.result.setText(tr("Written to {path}. Add the folder to your firmware sources.", path=created))
+
+
+register_widget("port", lambda session, guided: PortFileButton(session, guided))
 register_widget("channels", lambda session, guided: ChannelEditor(session, guided))
 register_widget("symbols", lambda session, guided: RegistryEditor(session, "symbols", guided))
 register_widget("contexts", lambda session, guided: RegistryEditor(session, "contexts", guided))

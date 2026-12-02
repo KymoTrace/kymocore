@@ -6,7 +6,7 @@ Anwendung KymoCore mit der Hardware verbinden. Der Konfigurator ist ein optional
 
 ## Installation und Start
 
-Mit Python 3.12 im KymoCore-Repository:
+Mit Python ab 3.12 im KymoCore-Repository:
 
 ```powershell
 python -m venv .venv-configurator
@@ -47,11 +47,63 @@ Diagnosen haben stabile Codes und Feldpfade; `validate --json` liefert JSON. Val
 
 `build_check` verwendet die Compiler und Argumentlisten aus einer vertrauenswürdigen `compile_commands.json`. Der Präprozessor ermittelt Feature-Makros, Größen und den tatsächlich eingebundenen Konfigurationsheader je Übersetzungseinheit, die KymoCore nutzt.
 
-`init-port` erzeugt Callback-Vorlagen für das aktive Profil in einem neuen Verzeichnis. Wenn Runtime oder Trace aktiv ist, bricht der Build mit einem Fehler ab, bis die TODOs durch Implementierungen für die Zielplattform ersetzt sind.
+`init-port` und **Port-Datei erzeugen…** unter **Callbacks & Transport**
+schreiben `kymo_port.h` und `kymo_port.cpp` für das aktive Profil in ein neues
+Verzeichnis. Das Ziel wählst du mit `port.board`:
+
+- `generic` (Standard) erzeugt Vorlagen mit Compile-Sperre. Implementiere die Callbacks vor dem Build.
+- `arduino` und `esp32_arduino` nutzen `millis()` und kopieren pro Schreibaufruf
+  höchstens `availableForWrite()` Bytes. Starte `Serial` in `setup()` oder wähle
+  mit `KYMO_PORT_SERIAL` einen anderen seriellen Port. Trage deine Messwerte im
+  Plot-Sample-Callback ein. Trace verwendet eine 1-MHz-Uhr (`micros()` auf
+  Arduino, `esp_timer_get_time()` auf ESP32) und eine Session-ID. Der ESP32
+  liefert Kern-ID und Spinlock. Stelle die Anzahl der Trace-Kerne für dein Ziel ein.
+
+Board-Vorgaben füllen leere Callback-Namen und übernehmen eingetragene Namen.
+Modulprofile verwenden den 8-Bit-Runtime-Writer und für Mux-Frames den
+konfigurierten Trace-Writer. Für Plot und Trace auf demselben seriellen Port wählst
+du im Modulmodus `shared_v2`. Core-Profile teilen sich `kymo_port_core_write`
+und verwenden für Parameter und Watch `kymo_port_core_read`. Beide Core-Callbacks
+geben `size_t` zurück. Das Lesen endet an der Puffergrenze oder sobald keine
+Eingabe mehr vorliegt. Board-Code, Parameter- und Memory-Tabellen, Watch-Linkersymbole
+sowie konfigurierte Kontextobjekte gehören der Anwendung.
+
+## Firmware-Integration pro Profil
+
+Unter **Ziel & Profil → Firmware-Integration** aktiviert **Gemeinsame
+Core-Verbindung** die Core-API von KymoCore 8. In JSON setzt du dafür
+`integration` im gewünschten Profil auf `"core"`. Der Standard bleibt
+`"modules"`, auch für bestehende Projekte ohne dieses Feld. Beide Modi
+verwenden Schema 2.
+
+Die notwendigen Funktionen stehen unter **Callbacks & Transport**.
+`core.write` ist standardmäßig `kymo_port_core_write` und verwendet
+`size_t` für Byteanzahl und Rückgabewert. Parameter und Watch brauchen
+`core.read`. Der Empfangspuffer begrenzt die Verarbeitung pro Main-Aufruf
+und ist standardmäßig 64 Byte groß. Wenn der Treiber den Sendepuffer nach
+dem Schreibaufruf weiterverwendet, setze `core.write_borrows_buffer` und
+hinterlege `core.busy`. Plot, Watch und Memory nutzen `bindings.clock`.
+
+Binde `kymo_generated_config.h` ein und rufe beim Start einmal
+`kymo_generated_core_init()` auf. Nach `KYMO_OK` rufst du
+`KymoCore_main()` in deiner Firmware-Schleife auf. Der Snapshot stellt die
+Transportpuffer, Plot-Kanäle, Watch-Speicherbereiche und Trace-Metadaten bereit.
+Bei aktivierten Parametern oder Memory definiert die Anwendung
+`const KymoCoreParamConfig kymo_port_parameters` bzw.
+`const KymoCoreMemoryConfig kymo_port_memory` mit dauerhaft gültigen Tabellen
+und Callback-Kontexten. Der generische Port enthält passende Vorlagen. Der
+generierte Header ist aus C und C++ nutzbar.
+
+Watch belegt standardmäßig die Kanäle 248–255. Über
+`core.watch_first_channel` und `core.watch_last_channel` kannst du ein
+Intervall wählen, das bei Plot, Parametern und Memory frei ist.
+Trace sendet über die gemeinsame Core-Verbindung mit den Frame- und
+Servicegrenzen von Core. Der separate Trace-Writer und die Mux-Einstellungen
+gelten im Modulmodus.
 
 ## Dateien und Grenzen
 
-Jeder Snapshot enthält `kymo_user_config.h`, `kymo_generated_config.h/.cpp`, Trace-ID-/Dictionary-Dateien, ein Hashmanifest und Exporte für GCC, CMake und PlatformIO. PlatformIO verwendet `kymo_build_export.py` (globale Includes/Definitionen vor dem Build) und `kymo_build_sources.py` (generierte Quelldatei). Die C++-Datei nutzt die KymoCore-7-API: Kanaltabelle und `KymoConfig` mit `channels`, `channel_count`, `clock_ms`, `sample`, `write`, optional `busy`/`service` und konfigurierbaren Benutzerzeigern; `KYMO_MAX_CHANNELS` wird passend zur Kanaltabelle gesetzt. Callback-Implementierungen bleiben in handgepflegtem Portcode.
+Jeder Snapshot enthält `kymo_user_config.h`, `kymo_generated_config.h/.cpp`, Trace-ID-/Dictionary-Dateien, ein Hashmanifest und Exporte für GCC, CMake und PlatformIO. PlatformIO verwendet `kymo_build_export.py` (globale Includes/Definitionen vor dem Build) und `kymo_build_sources.py` (generierte Quelldatei). Die C++-Datei nutzt die explizite Runtime-API in KymoCore 8: Kanaltabelle und `KymoConfig` mit `channels`, `channel_count`, `clock_ms`, `sample`, `write`, optional `busy`/`service` und konfigurierbaren Benutzerzeigern; `KYMO_MAX_CHANNELS` wird passend zur Kanaltabelle gesetzt. Callback-Implementierungen bleiben in handgepflegtem Portcode.
 
 Der Benutzerheader muss projektweit über `KYMO_USER_CONFIG_HEADER` eingebunden werden, damit Anwendung und Core dieselben Werte erhalten. Für CMake wird `kymo_build_export.cmake` eingebunden und nach Definition beider Targets mit `kymo_configure_targets(application_target core_target)` aufgerufen. GCC-Variablen können in Make eingebunden werden; PlatformIO verwendet die generierten Pre-/Post-Skripte für den Snapshot-Include-Pfad und die generierte CPP-Datei.
 

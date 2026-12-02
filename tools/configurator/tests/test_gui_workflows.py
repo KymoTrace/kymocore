@@ -47,6 +47,26 @@ class GuiWorkflowTests(unittest.TestCase):
         window.set_mode(PROFESSIONAL)
         self.assertEqual(window.mode(), PROFESSIONAL)
 
+    def test_port_button_writes_callbacks_for_the_selected_core_profile(self):
+        from unittest.mock import patch
+        from kymo_configurator.gui.widgets import PortFileButton
+
+        window = self.window(PROFESSIONAL)
+        session = window.session
+        session.set_value(field("profile.integration"), "core")
+        combo = self.editor(window, "port.board").input
+        combo.setCurrentIndex(combo.findData("esp32_arduino"))
+        page = window.professional.pages["callbacks"]
+        button = page.findChild(PortFileButton)
+        self.assertIsNotNone(button)
+        self.assertIn(("KYMO_ENABLE_CORE", 1), session.effective_macros())
+        with tempfile.TemporaryDirectory() as folder:
+            with patch("kymo_configurator.gui.widgets.QFileDialog.getExistingDirectory", return_value=folder):
+                button.button.click()
+            port = Path(folder) / "kymo_port"
+            self.assertIn("size_t kymo_port_core_write(", (port / "kymo_port.h").read_text())
+            self.assertIn("KYMO_PORT_SERIAL.availableForWrite()", (port / "kymo_port.cpp").read_text())
+
     def test_guided_goal_selects_features_and_adds_trace_step(self):
         window = self.window(GUIDED)
         wizard = window.guided

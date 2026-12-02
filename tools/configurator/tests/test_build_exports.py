@@ -141,6 +141,148 @@ kymo_configure_targets(app core)
                              '-DCMAKE_CXX_COMPILER=' + self.cxx)
             self.run_command(cmake, '--build', str(root / 'build'))
 
+    def test_generated_core_profile_registers_all_features(self):
+        project = default_project()
+        profile = project["profiles"]["development"]
+        profile.update(integration="core", core={"read": "CorePort_read"})
+        profile["features"].update(decoder=True, parameters=True, watch=True, memory=True)
+        profile["trace"]["enabled"] = True
+        profile["trace"]["bindings"]["clock"] = "CorePort_ticks"
+        project["watch"] = {"range_start": "watch_start", "range_end": "watch_end"}
+        project["symbols"] = [{"id": 1, "name": "sample", "kind": "marker"}]
+        project["contexts"] = [{"id": 1, "name": "main", "kind": "main"}]
+
+        with tempfile.TemporaryDirectory(prefix="kymo generated core ") as directory:
+            root = Path(directory)
+            snapshot = generate(project, "development", root / "generated")
+            self.assertFalse((snapshot / "kymo_generated_watch.cpp").exists())
+            flags = ('-I' + str(CORE / 'src'), '-I' + str(snapshot),
+                     '-DKYMO_USER_CONFIG_HEADER="kymo_user_config.h"', '-Wall', '-Wextra', '-Werror')
+            main = root / "main.c"
+            main.write_text(r'''#include <assert.h>
+#include <kymo_generated_config.h>
+#include <kymo_trace_metadata.h>
+
+#define STRINGIFY_INNER(value) #value
+#define STRINGIFY(value) STRINGIFY_INNER(value)
+#define SYMBOL(name) STRINGIFY(__USER_LABEL_PREFIX__) #name
+uint8_t watch_start[32u] = {1u};
+__asm__(".globl " SYMBOL(watch_end) "\n.set " SYMBOL(watch_end) ", " SYMBOL(watch_start) " + 32");
+
+static unsigned plotReads = 0u;
+static unsigned memoryReads = 0u;
+static unsigned readCalls = 0u;
+static unsigned bytesWritten = 0u;
+static uint32_t timeMs = 0u;
+static float target = 1.0f;
+static const KymoParameter parametersAv[] = {KYMO_PARAM(1, target, 0.0f, 4.0f, "")};
+static const KymoMemoryEntry entriesAv[] = {{"heap", 16u, KYMO_MEMORY_HEAP_FREE, 2u}};
+
+/** @brief Write up to three bytes per call to exercise partial progress. */
+size_t kymo_port_core_write(void *pContext, const uint8_t *pBytesAv, size_t byteCount)
+{
+    const size_t acceptedBytes = byteCount > 3u ? 3u : byteCount;
+    (void)pContext;
+    assert(pBytesAv != NULL);
+    bytesWritten += (unsigned)acceptedBytes;
+    return acceptedBytes;
+}
+
+/** @brief Exercise the configured receive callback and buffer. */
+size_t CorePort_read(void *pContext, uint8_t *pBytesAv, size_t bufferSizeBytes)
+{
+    (void)pContext;
+    assert(pBytesAv != NULL && bufferSizeBytes == 64u);
+    ++readCalls;
+    return 0u;
+}
+
+/** @brief Core millisecond clock. */
+uint32_t kymo_port_clock_ms(void *pContext)
+{
+    (void)pContext;
+    return timeMs;
+}
+
+/** @brief Feed the generated Plot channel. */
+uint8_t kymo_port_sample(void *pContext, uint8_t channelId, KymoSample *pSample)
+{
+    (void)pContext;
+    assert(channelId == 0u);
+    pSample->value = 1.0f;
+    ++plotReads;
+    return 1u;
+}
+
+/** @brief Read the application-owned memory entry. */
+static uint8_t CorePort_readMemory(void *pContext, size_t entryIndex, uint32_t *pSizeBytes)
+{
+    (void)pContext;
+    assert(entryIndex == 0u);
+    *pSizeBytes = 4u;
+    ++memoryReads;
+    return 1u;
+}
+
+/** @brief Provide the trace clock. */
+uint64_t CorePort_ticks(void *pContext)
+{
+    (void)pContext;
+    return timeMs * UINT64_C(1000);
+}
+
+/** @brief Provide the nonzero trace session ID. */
+uint64_t kymo_trace_session_id(void)
+{
+    return UINT64_C(1);
+}
+
+/** @brief Optional transport maintenance. */
+void kymo_port_service(void *pContext)
+{
+    (void)pContext;
+}
+
+const KymoCoreParamConfig kymo_port_parameters = {
+    .pParametersAv = parametersAv,
+    .parameterCount = KYMO_COUNT_OF(parametersAv),
+};
+const KymoCoreMemoryConfig kymo_port_memory = {
+    .readBytesCbk = CorePort_readMemory,
+    .pEntriesAv = entriesAv,
+    .entryCount = KYMO_COUNT_OF(entriesAv),
+    .samplePeriodMs = 20u,
+};
+
+/** @brief Boot the generated configuration from a C application. */
+int main(void)
+{
+    assert(kymo_generated_core_init() == KYMO_OK);
+    assert(kymo_generated_core_init() == KYMO_REJECTED);
+    for (timeMs = 0u; timeMs < 2000u; ++timeMs)
+    {
+        const KymoStatus status = KymoCore_main();
+        assert(status == KYMO_OK || status == KYMO_IDLE || status == KYMO_BUSY);
+    }
+    assert(plotReads > 0u && memoryReads > 0u && readCalls > 0u && bytesWritten > 0u);
+    assert(KymoCoreTrace_isReady() != 0u);
+    return 0;
+}
+''')
+            app_object = root / "main.o"
+            self.run_command(self.cc, "-std=c99", *flags, "-c", str(main), "-o", str(app_object))
+            generated = snapshot / "kymo_generated_config.cpp"
+            core_sources = sorted(map(str, (CORE / 'src').rglob('*.cpp')))
+            executable = root / "app.exe"
+            self.run_command(self.cxx, "-std=c++11", *flags, str(app_object), str(generated),
+                             *core_sources, "-o", str(executable))
+            self.run_command(str(executable))
+
+            disabled = root / "disabled.o"
+            self.run_command(self.cxx, "-std=c++11", *flags, "-DKYMO_ENABLED=0",
+                             "-c", str(generated), "-o", str(disabled))
+            self.assertNotIn("kymo_generated_core_init", self.run_command(self.nm, str(disabled)))
+
 
 if __name__ == '__main__':
     unittest.main()

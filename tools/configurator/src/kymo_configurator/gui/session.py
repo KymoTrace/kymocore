@@ -45,7 +45,7 @@ class ProjectSession(QObject):
             doc = migrate(doc)
         invalid_shape = {
             "schema.type", "schema.version", "profiles.empty", "profile.type", "features.type",
-            "trace.type", "trace.section_type", "build.type", "resources.type", "bindings.type",
+            "core.type", "trace.type", "trace.section_type", "build.type", "resources.type", "bindings.type",
             "port.type", "watch.type", "channels.type", "channel.type", "registry.type", "registry.row",
         }
         problems = [d for d in validate(doc) if d.code in invalid_shape]
@@ -172,6 +172,8 @@ class ProjectSession(QObject):
     def effective_macros(self) -> list[tuple[str, int]]:
         resolved = self.view().resolved()
         macros = [("KYMO_ENABLED", int(resolved["enabled"]))]
+        if resolved.get("integration") == "core":
+            macros.append(("KYMO_ENABLE_CORE", int(resolved["enabled"])))
         macros += [(f"KYMO_ENABLE_{k.upper()}", int(v)) for k, v in resolved["effective_features"].items()]
         trace = resolved["effective_trace"]
         macros.append(("KYMO_ENABLE_TRACE", int(trace["enabled"])))

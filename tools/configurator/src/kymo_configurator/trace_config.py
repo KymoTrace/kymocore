@@ -25,15 +25,22 @@ def trace_admin_capacity(records: tuple[bytes, bytes]) -> int:
     return max(map(len, records)) + 4  # CRC-32 trailer
 
 
+def trace_health_ticks(trace: dict[str, Any]) -> int:
+    frequency = int(trace.get("clock", {}).get("frequency_hz", 1000000))
+    interval_ms = int(trace.get("transport", {}).get("max_flush_latency_ms", 10))
+    return min(0xffffffff, max(1, frequency * interval_ms // 1000))
+
+
 def _canonical_protocol(obj: Any) -> bytes:
     """Canonical protocol JSON has no trailing whitespace or BOM."""
     return canonical(obj).removesuffix(b"\n")
 
 
-def trace_records(project: dict[str, Any], profile: str) -> tuple[bytes, bytes]:
+def trace_records(project: dict[str, Any], profile: str, trace: dict[str, Any] | None = None) -> tuple[bytes, bytes]:
     """Render immutable canonical protocol metadata and dictionary records."""
     settings = project["profiles"][profile]
-    trace = settings.get("trace", {})
+    if trace is None:
+        trace = settings.get("trace", {})
     enabled = bool(settings["enabled"] and trace.get("enabled", False))
     symbols = sorted(project.get("symbols", []), key=lambda row: row["id"])
     contexts = sorted(project.get("contexts", []), key=lambda row: row["id"])

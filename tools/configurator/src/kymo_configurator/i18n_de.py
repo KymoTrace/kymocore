@@ -181,16 +181,11 @@ DE: dict[str, str] = {
     "How values are sent": "So werden Werte gesendet",
     "Two ways your values get to KymoStudio. Most projects need only the first one.":
         "Zwei Wege, wie deine Werte zu KymoStudio kommen. Die meisten Projekte brauchen nur den ersten.",
-    "Send automatically at a fixed rhythm (KymoRuntime_init / KymoRuntime_main)":
-        "Automatisch im festen Takt senden (KymoRuntime_init / KymoRuntime_main)",
+    "Send automatically at a fixed interval": "Automatisch im festen Takt senden",
     "KymoCore samples your channels on schedule; recommended for most projects.":
         "KymoCore liest deine Kanäle nach Zeitplan; empfohlen für die meisten Projekte.",
-    "Leave ticked unless you know otherwise. KymoCore then reads your measurements by itself at a fixed "
-    "rhythm (e.g. every 20 ms) and sends them. Your program only calls KymoRuntime_init() once and KymoRuntime_main() "
-    "in its main loop.":
-        "Lass das angehakt, wenn du es nicht besser weißt. KymoCore liest deine Messwerte dann selbst in "
-        "einem festen Takt (z. B. alle 20 ms) und sendet sie. Dein Programm ruft nur einmal KymoRuntime_init() "
-        "und in seiner Hauptschleife KymoRuntime_main() auf.",
+    "KymoCore reads your measurements at a fixed interval, for example every 20 ms.":
+        "KymoCore liest deine Messwerte in einem festen Takt, zum Beispiel alle 20 ms.",
     "Send values yourself, whenever you want (KymoSender)":
         "Werte selbst senden, wann du willst (KymoSender)",
     "Send single values whenever your code decides, in addition to or instead of the cyclic runtime.":
@@ -247,8 +242,8 @@ DE: dict[str, str] = {
     "Channel number 0..255; KymoStudio shows each ID as its own signal.":
         "Kanalnummer 0..255; KymoStudio zeigt jede ID als eigenes Signal.",
     "Readable name shown in KymoStudio.": "Lesbarer Name, der in KymoStudio angezeigt wird.",
-    "How often the value is read: 20 ms = 50 times per second. 0 = on every KymoRuntime_main call.":
-        "Wie oft der Wert gelesen wird: 20 ms = 50-mal pro Sekunde. 0 = bei jedem Aufruf von KymoRuntime_main.",
+    "A period of 20 ms means 50 samples per second. A period of 0 samples on each processing turn.":
+        "Bei 20 ms werden 50 Werte pro Sekunde erfasst. Bei einer Periode von 0 wird in jedem Zyklus gemessen.",
     "Resulting values per second.": "Ergebnis: Werte pro Sekunde.",
     "Send an X value as well (point instead of value over time).":
         "Zusätzlich einen X-Wert senden (Punkt statt Wert über der Zeit).",
@@ -262,8 +257,8 @@ DE: dict[str, str] = {
     "Channel {id}": "Kanal {id}",
     "Enable the {key} feature under Telemetry features first.":
         "Schalte zuerst die Funktion {key} unter Telemetrie-Funktionen ein.",
-    "Estimate: {summary}. Channels with period 0 depend on how often KymoRuntime_main runs.":
-        "Schätzung: {summary}. Kanäle mit Periode 0 hängen davon ab, wie oft KymoRuntime_main läuft.",
+    "Estimate: {summary}. The rate for channels with period 0 depends on the main loop.":
+        "Schätzung: {summary}. Bei einer Periode von 0 hängt die Rate von der Hauptschleife ab.",
     "Link load: {load}% of {budget} bytes/s.": "Verbindungsauslastung: {load} % von {budget} Bytes/s.",
     "{count} channel(s), ~{rate} frames/s, ~{traffic} bytes/s":
         "{count} Kanal/Kanäle, ~{rate} Frames/s, ~{traffic} Bytes/s",
@@ -291,6 +286,43 @@ DE: dict[str, str] = {
         "vorgeschlagenen Namen: Der Befehl 'init-port' erzeugt eine Startdatei mit genau diesen Funktionen.",
     "Not used: telemetry goes through the shared trace link.":
         "Nicht verwendet: Die Telemetrie läuft über die gemeinsame Trace-Verbindung.",
+    "Firmware integration": "Firmware-Integration",
+    "Individual modules": "Einzelne Module",
+    "Shared Core connection": "Gemeinsame Core-Verbindung",
+    "Core uses one connection and one main loop for the selected features.":
+        "Core nutzt eine Verbindung und eine Hauptschleife für die ausgewählten Funktionen.",
+    "Shared Core transport": "Gemeinsamer Core-Transport",
+    "Core send function": "Core-Sendefunktion",
+    "Sends bytes and returns the number the driver accepted.":
+        "Sendet Bytes und gibt zurück, wie viele der Treiber angenommen hat.",
+    "Core receive function": "Core-Empfangsfunktion",
+    "Copies available bytes without blocking. Parameters and Watch require it.":
+        "Kopiert verfügbare Bytes, ohne zu blockieren. Parameter und Watch brauchen diese Funktion.",
+    "Core receive buffer (bytes)": "Core-Empfangspuffer (Byte)",
+    "Limits the number of received bytes processed per call to KymoCore_main.":
+        "Begrenzt die Anzahl empfangener Bytes, die KymoCore_main pro Aufruf verarbeitet.",
+    "Core driver keeps the transmit buffer": "Core-Treiber behält den Sendepuffer",
+    "Enable if the driver continues to use the bytes after the send function returns.":
+        "Einschalten, wenn der Treiber die Bytes nach der Rückkehr aus der Sendefunktion weiterverwendet.",
+    "Core busy check": "Core-Sendestatus",
+    "Returns nonzero while the driver owns the transmit buffer.":
+        "Gibt einen Wert ungleich null zurück, solange der Treiber den Sendepuffer belegt.",
+    "Core transport buffers": "Core-Transportpuffer",
+    "Core Watch channels": "Core-Watch-Kanäle",
+    "First Watch channel": "Erster Watch-Kanal",
+    "Last Watch channel": "Letzter Watch-Kanal",
+    "First channel reserved for live variables in the shared Core connection.":
+        "Erster Kanal, der in der gemeinsamen Core-Verbindung für Live-Variablen reserviert ist.",
+    "Last channel reserved for live variables in the shared Core connection.":
+        "Letzter Kanal, der in der gemeinsamen Core-Verbindung für Live-Variablen reserviert ist.",
+    "Integration must be modules or core": "Die Integration muss modules oder core sein",
+    "Core settings must be an object": "Die Core-Einstellungen müssen ein Objekt sein",
+    "Unknown Core field {key!r}": "Unbekanntes Core-Feld {key!r}",
+    "Core Watch and Parameters require a receive callback":
+        "Core Watch und Parameter brauchen eine Empfangsfunktion",
+    "The first Watch channel must be at most the last Watch channel":
+        "Der erste Watch-Kanal darf höchstens so groß wie der letzte sein",
+    "Channel {cid} is reserved by Core Watch": "Kanal {cid} ist für Core Watch reserviert",
     "Needs the telemetry runtime.": "Braucht die Telemetrie-Laufzeit.",
     "Transport behaviour": "Übertragungsverhalten",
     "How the bytes leave your microcontroller.": "Wie die Bytes deinen Mikrocontroller verlassen.",
@@ -330,12 +362,10 @@ DE: dict[str, str] = {
         "deinen Funktionen (Symbole) und Tasks (Kontexte) lesbare Namen in KymoStudio.",
     "What is recorded": "Was aufgezeichnet wird",
     "Trace recording": "Trace-Aufzeichnung",
-    "Compiles the recorder, the KYMO_TRACE_* macros and the transport mux.":
-        "Kompiliert den Rekorder, die KYMO_TRACE_*-Makros und den Übertragungs-Mux ein.",
-    "Leave ticked to record when your functions run. You mark the interesting places in your code with "
-    "KYMO_TRACE_* macros.":
-        "Lass das angehakt, um aufzuzeichnen, wann deine Funktionen laufen. Die interessanten Stellen in "
-        "deinem Code markierst du mit KYMO_TRACE_*-Makros.",
+    "Compiles the recorder, instrumentation and trace transport.":
+        "Kompiliert Rekorder, Instrumentierung und Trace-Transport ein.",
+    "Mark the places in your firmware where you want to record an event.":
+        "Markiere die Stellen in deiner Firmware, an denen du ein Ereignis aufzeichnen willst.",
     "Interrupts": "Interrupts",
     "Records interrupt entry and exit.": "Zeichnet Eintritt und Austritt von Interrupts auf.",
     "Tick to see when interrupt handlers run and how long they take.":
@@ -440,8 +470,8 @@ DE: dict[str, str] = {
     "Needed when several tasks or ISRs record.": "Nötig, wenn mehrere Tasks oder ISRs aufzeichnen.",
     "Must be set together with enter.": "Muss zusammen mit dem Betreten gesetzt werden.",
     "Symbol dictionary": "Symbolverzeichnis",
-    "Functions, scopes and markers you instrument with KYMO_TRACE_*; the ID is the symbol argument.":
-        "Funktionen, Bereiche und Marker, die du mit KYMO_TRACE_* markierst; die ID ist das Symbol-Argument.",
+    "Use these IDs as symbol arguments when instrumenting functions, scopes and markers.":
+        "Verwende diese IDs als Symbolargumente bei der Instrumentierung von Funktionen, Bereichen und Markern.",
     "Context dictionary": "Kontextverzeichnis",
     "Tasks and interrupts that record events; the ID is the context argument.":
         "Tasks und Interrupts, die Ereignisse aufzeichnen; die ID ist das Kontext-Argument.",
@@ -711,7 +741,6 @@ DE: dict[str, str] = {
     'Enable live variables first.': 'Zuerst Live-Variablen einschalten.',
     'Enter the linker symbols around .data and .bss.': 'Die Linker-Symbole um .data und .bss eintragen.',
     'Fills in the symbols that enclose .data and .bss for common toolchains.': 'Trägt für gängige Toolchains die Symbole ein, die .data und .bss umschließen.',
-    'Generates kymo_generated_watch.cpp; call kymo_generated_watch_init() once at start-up.': 'Erzeugt kymo_generated_watch.cpp; kymo_generated_watch_init() einmal beim Start aufrufen.',
     'Linker symbol at the first readable byte.': 'Linker-Symbol am ersten lesbaren Byte.',
     'Linker symbol just past the last readable byte.': 'Linker-Symbol direkt hinter dem letzten lesbaren Byte.',
     'Linker symbols': 'Linker-Symbole',
@@ -802,7 +831,10 @@ DE: dict[str, str] = {
     'Global variables from the ELF file as curves, without code for each one.': 'Globale Variablen aus der ELF-Datei als Kurven, ohne Code je Variable.',
     'Lets KymoStudio change values in your firmware while it runs, e.g. controller gains or a setpoint. Nothing else to set here: the frame decoder is switched on automatically. In your code you register each value once with KYMO_PARAM (up to 8 by default, KYMO_MAX_PARAMETERS); the firmware checks every value it receives against the limits you give.': 'KymoStudio darf Werte in deiner Firmware ändern, während sie läuft, z. B. Reglerverstärkungen oder einen Sollwert. Hier ist sonst nichts einzustellen: Der Frame-Decoder wird automatisch eingeschaltet. In deinem Code meldest du jeden Wert einmal mit KYMO_PARAM an (standardmäßig bis zu 8, KYMO_MAX_PARAMETERS); die Firmware prüft jeden empfangenen Wert gegen die Grenzen, die du angibst.',
     'Pick global variables of your firmware in KymoStudio and see them as curves, without code for each one. Here you set which memory KymoStudio may read; nothing is ever written.': 'Globale Variablen deiner Firmware in KymoStudio auswählen und als Kurven sehen, ohne Code je Variable. Hier legst du fest, welchen Speicher KymoStudio lesen darf; geschrieben wird nie.',
-    'Shows how full your task stacks and your heap get, as named curves in KymoStudio. Nothing else to set here. In your code you list the tasks and heaps and call KymoMemory_init with one function that reads their current values (up to 8 entries by default, KYMO_MAX_MEMORY_ENTRIES).': 'Zeigt als benannte Kurven in KymoStudio, wie voll deine Task-Stacks und dein Heap werden. Hier ist sonst nichts einzustellen. In deinem Code listest du Tasks und Heaps auf und rufst KymoMemory_init mit einer Funktion auf, die ihre aktuellen Werte liest (standardmäßig bis zu 8 Einträge, KYMO_MAX_MEMORY_ENTRIES).',
+    "Shows task stack and heap usage in KymoStudio. In your firmware, provide the entries and "
+    "a callback that reads their current values (up to KYMO_MAX_MEMORY_ENTRIES).":
+        "Zeigt die Nutzung von Task-Stacks und Heap in KymoStudio. Lege die Einträge in deiner Firmware an "
+        "und stelle einen Callback für die aktuellen Werte bereit (bis zu KYMO_MAX_MEMORY_ENTRIES).",
     "Which extra fields a sample may carry next to the Y value. Each channel then chooses in 'Values over time' whether it uses them.": "Welche Zusatzfelder ein Messwert neben dem Y-Wert tragen darf. Jeder Kanal entscheidet dann unter 'Werte über der Zeit', ob er sie nutzt.",
     'memory range not set': 'Speicherbereich nicht gesetzt',
     'no extra fields': 'keine Zusatzfelder',
@@ -818,4 +850,18 @@ DE: dict[str, str] = {
     'Add one row per signal. The period is how often it is sampled (20 ms = 50 times per second).': 'Lege eine Zeile pro Signal an. Die Periode sagt, wie oft gemessen wird (20 ms = 50-mal pro Sekunde).',
     'fixed rhythm': 'fester Takt',
     'sent yourself': 'selbst gesendet',
+    # --- target boards for init-port ------------------------------------------
+    "Arduino": "Arduino",
+    "ESP32 (Arduino)": "ESP32 (Arduino)",
+    "Generic (write the functions yourself)": "Generisch (Funktionen selbst schreiben)",
+    "Target board": "Ziel-Board",
+    "{name} cannot implement both board callbacks at {other} and {field_path}":
+        "{name} kann die beiden Board-Callbacks unter {other} und {field_path} nicht gleichzeitig implementieren.",
+    "Unknown target board {board!r}": "Unbekanntes Ziel-Board {board!r}",
+    "Using an Arduino or an ESP32 with the Arduino framework? Choose it here and KymoCore writes the hardware functions for you. 'Generic' means you write them yourself.": "Du nutzt einen Arduino oder einen ESP32 mit dem Arduino-Framework? Wähle ihn hier, dann schreibt KymoCore die Hardware-Funktionen für dich. 'Generisch' heißt, du schreibst sie selbst.",
+    "With Arduino or ESP32 (Arduino) the 'init-port' command writes working functions for time, sending and tracing into your project; only the measurement function is left for you. Choosing a board fills the function names below.": "Mit Arduino oder ESP32 (Arduino) schreibt der Befehl 'init-port' fertige Funktionen für Zeit, Senden und Tracing in dein Projekt; nur die Messfunktion bleibt für dich. Die Wahl eines Boards trägt die Funktionsnamen unten ein.",
+    "Create port file…": "Port-Datei erzeugen…",
+    "Folder for the port file": "Ordner für die Port-Datei",
+    "Writes kymo_port.h and kymo_port.cpp with the functions named above into a new folder 'kymo_port'. Existing files are never overwritten.": "Schreibt kymo_port.h und kymo_port.cpp mit den oben genannten Funktionen in einen neuen Ordner 'kymo_port'. Vorhandene Dateien werden nie überschrieben.",
+    "Written to {path}. Add the folder to your firmware sources.": "Geschrieben nach {path}. Nimm den Ordner in die Quellen deiner Firmware auf.",
 }
